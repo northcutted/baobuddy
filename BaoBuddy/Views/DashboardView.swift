@@ -24,7 +24,6 @@ struct DashboardView: View {
     @State private var showRevokeConfirm: Bool = false
     @State private var revealDirectToken: Bool = false
     @State private var copiedDirectToken: Bool = false
-    @State private var showAddServerSheet: Bool = false
     @State private var showSetupWizard: Bool = false
     @State private var showQRScanner: Bool = false
     @State private var showActivitySheet: Bool = false
@@ -59,13 +58,8 @@ struct DashboardView: View {
             .navigationTitle(model.profile == nil ? Text(verbatim: "BaoBuddy") : Text("Grants"))
             .navigationBarTitleDisplayMode(horizontalSizeClass == .regular ? .inline : .large)
             .toolbar {
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    Button {
-                        showHelpSheet = true
-                    } label: {
-                        Label("Help", systemImage: "questionmark.circle")
-                    }
-                    if model.profile != nil {
+                if model.profile != nil {
+                    ToolbarItem(placement: .topBarLeading) {
                         Button {
                             showActivitySheet = true
                         } label: {
@@ -89,28 +83,19 @@ struct DashboardView: View {
                                     }
                                 }
                             }
-                            if !model.areProfilesLocked {
-                                Divider()
-                                Button {
-                                    showQRScanner = true
-                                } label: {
-                                    Label("Scan Pairing QR Code…", systemImage: "qrcode.viewfinder")
-                                }
-                                Button {
-                                    showAddServerSheet = true
-                                } label: {
-                                    Label("Add Server Manually…", systemImage: "plus")
-                                }
+                            Divider()
+                            Button {
+                                Task { await runHealthCheck() }
+                            } label: {
+                                Label("Test OpenBao Connection", systemImage: "network")
                             }
+                            .disabled(isTestingHealth)
                         } label: {
-                            Label("Switch Server", systemImage: "server.rack")
+                            Label("Server", systemImage: "server.rack")
                         }
+                        .accessibilityIdentifier("serverMenu")
                     }
                 }
-            }
-            .sheet(isPresented: $showAddServerSheet) {
-                ManualProfileSheetView(model: model, existing: nil)
-                    .presentationSizing(.form)
             }
             .sheet(isPresented: $showSetupWizard) {
                 SetupWizardView(model: model)
@@ -210,10 +195,11 @@ struct DashboardView: View {
                 directTokenSection(token: token)
             }
 
-            serverSummarySection(profile: profile)
-
-            if profile.hasRemoteTarget {
-                remoteStatusSection(profile: profile)
+            Section {
+                serverSummaryRows(profile: profile)
+                if profile.hasRemoteTarget {
+                    remoteStatusRows(profile: profile)
+                }
             }
 
             Section {
@@ -416,132 +402,105 @@ struct DashboardView: View {
                 BaoTextField("Why is this grant needed?", text: $why)
             }
 
-            Section {
-                Button {
-                    BaoHaptics.impact(.medium)
-                    let orderedHosts = profile.openbao.ssh.hosts.map(\.name).filter { selectedHosts.contains($0) }
-                    let orderedKeys = profile.openbao.keys.map(\.name).filter { selectedKeys.contains($0) }
-                    let orderedPolicies = profile.openbao.grantPolicies.map(\.name).filter { selectedCustomPolicies.contains($0) }
-                    let orderedExtensions = profile.openbao.enabledExtensions.map(\.id).filter { selectedExtensions.contains($0) }
-                    let effectiveTarget: GrantTarget = profile.isDemoProfile
-                        ? demoDeliveryTarget
-                        : (profile.hasRemoteTarget ? .t3 : .mac)
-                    let request = GrantRequest(
-                        target: effectiveTarget,
-                        hours: min(hours, profile.openbao.maxHours),
-                        write: profile.openbao.usesCustomPolicies ? false : write,
-                        keys: profile.openbao.usesCustomPolicies ? [] : orderedKeys,
-                        sshHosts: effectiveTarget == .t3 ? orderedHosts : [],
-                        push: effectiveTarget == .t3 && !profile.openbao.usesCustomPolicies ? push : false,
-                        customPolicies: profile.openbao.usesCustomPolicies ? orderedPolicies : [],
-                        why: why,
-                        extensions: orderedExtensions
-                    )
-                    model.presentApproval(for: request)
-                } label: {
-                    HStack(spacing: 8) {
-                        // With Differentiate Without Color, an elevated grant is marked by shape, not only orange.
-                        Image(systemName: elevated && differentiateWithoutColor
-                              ? "exclamationmark.triangle.fill"
-                              : model.biometry.systemImage)
-                            .accessibilityHidden(true)
-                        Text("Review & Approve")
-                            .font(.headline)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .center)
-                    .multilineTextAlignment(.center)
-                }
-                .primaryBaoButton(tint: elevated ? BaoTheme.elevated : BaoTheme.brand)
-                .accessibilityValue(elevated ? Text("Elevated") : Text(verbatim: ""))
-                .disabled(!canReview)
-                .accessibilityIdentifier("reviewAndApprove")
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-            }
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(.compact)
         .refreshable {
             await model.refreshVMStatus()
         }
+        // Pinned below the list, so approving never needs a scroll past the options.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            reviewButton(profile: profile, elevated: elevated, canReview: canReview)
+                // On iPad the button keeps the list's readable column rather than the window's width.
+                .frame(maxWidth: 700)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+                // Rows fade out under the button instead of showing between it and the tab bar.
+                .background {
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color(.systemGroupedBackground).opacity(0), location: 0),
+                            .init(color: Color(.systemGroupedBackground), location: 0.3)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .ignoresSafeArea(edges: .bottom)
+                }
+        }
     }
 
-    private func serverSummarySection(profile: BaoProfile) -> some View {
-        Section {
-            VStack(alignment: .leading, spacing: 8) {
-                BaoAdaptiveStack(spacing: 12) {
-                    BaoIconBadge(symbol: profile.isDemoProfile ? "flask.fill" : "server.rack", tint: BaoTheme.brand)
-                    VStack(alignment: .leading, spacing: 2) {
-                        BaoAdaptiveStack(spacing: 6) {
-                            Text(profile.displayName)
-                                .font(.headline)
-                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                            Spacer(minLength: 4)
-                            if profile.isDemoProfile {
-                                BaoStatusPill(title: "Demo", tint: BaoTheme.brand, symbol: "flask.fill")
-                            } else if model.isManaged(profileID: profile.id) {
-                                BaoStatusPill(title: "Managed", tint: .secondary, symbol: "building.2.fill")
-                            } else {
-                                BaoStatusPill(title: "Active", tint: BaoTheme.active, symbol: "checkmark.circle.fill")
-                            }
-                        }
-                        Text(verbatim: profile.openbao.address)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                            .minimumScaleFactor(0.8)
-                            // VoiceOver names the field, then reads the address.
-                            .accessibilityLabel("Address")
-                            .accessibilityValue(Text(verbatim: profile.openbao.address))
-                    }
-                }
+    private func reviewButton(profile: BaoProfile, elevated: Bool, canReview: Bool) -> some View {
+        Button {
+            BaoHaptics.impact(.medium)
+            let orderedHosts = profile.openbao.ssh.hosts.map(\.name).filter { selectedHosts.contains($0) }
+            let orderedKeys = profile.openbao.keys.map(\.name).filter { selectedKeys.contains($0) }
+            let orderedPolicies = profile.openbao.grantPolicies.map(\.name).filter { selectedCustomPolicies.contains($0) }
+            let orderedExtensions = profile.openbao.enabledExtensions.map(\.id).filter { selectedExtensions.contains($0) }
+            let effectiveTarget: GrantTarget = profile.isDemoProfile
+                ? demoDeliveryTarget
+                : (profile.hasRemoteTarget ? .t3 : .mac)
+            let request = GrantRequest(
+                target: effectiveTarget,
+                hours: min(hours, profile.openbao.maxHours),
+                write: profile.openbao.usesCustomPolicies ? false : write,
+                keys: profile.openbao.usesCustomPolicies ? [] : orderedKeys,
+                sshHosts: effectiveTarget == .t3 ? orderedHosts : [],
+                push: effectiveTarget == .t3 && !profile.openbao.usesCustomPolicies ? push : false,
+                customPolicies: profile.openbao.usesCustomPolicies ? orderedPolicies : [],
+                why: why,
+                extensions: orderedExtensions
+            )
+            model.presentApproval(for: request)
+        } label: {
+            HStack(spacing: 8) {
+                // With Differentiate Without Color, an elevated grant is marked by shape, not only orange.
+                Image(systemName: elevated && differentiateWithoutColor
+                      ? "exclamationmark.triangle.fill"
+                      : model.biometry.systemImage)
+                    .accessibilityHidden(true)
+                Text("Review & Approve")
+                    .font(.headline)
             }
-            .padding(.vertical, 2)
+            .frame(maxWidth: .infinity, minHeight: 46, alignment: .center)
+            .multilineTextAlignment(.center)
+        }
+        .primaryBaoButton(tint: elevated ? BaoTheme.elevated : BaoTheme.brand)
+        .accessibilityValue(elevated ? Text("Elevated") : Text(verbatim: ""))
+        .disabled(!canReview)
+        .accessibilityIdentifier("reviewAndApprove")
+    }
 
-            BaoAdaptiveStack(spacing: 6) {
-                if profile.isDemoProfile {
-                    BaoStatusPill(title: "Simulated · Local", tint: BaoTheme.brand, symbol: "cpu")
-                } else if profile.openbao.isTLSPinned {
-                    BaoStatusPill(title: "Pinned TLS", tint: BaoTheme.active, symbol: "lock.fill")
-                } else {
-                    BaoStatusPill(title: "System CAs", tint: BaoTheme.elevated, symbol: "lock.trianglebadge.exclamationmark")
-                }
-                if !profile.openbao.mtlsClientIdentity.isEmpty {
-                    BaoStatusPill(title: "mTLS", tint: BaoTheme.brand, symbol: nil)
-                }
-                BaoStatusPill(title: "Max \(profile.openbao.maxHours)h", tint: .secondary, symbol: "clock")
-                Spacer()
-                Button {
-                    Task { await runHealthCheck() }
-                } label: {
-                    if isTestingHealth {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        // One line at its natural width, so long pill labels beside it (Japanese,
-                        // for one) can't squeeze it into a column of single letters.
-                        HStack(spacing: 4) {
-                            Image(systemName: "network")
-                                .accessibilityHidden(true)
-                            Text("Test")
-                        }
-                        .font(.caption.weight(.medium))
-                        .lineLimit(1)
-                        .fixedSize()
-                    }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(isTestingHealth)
+    /// The server this screen grants against, on one line. Its address and limits are in Settings.
+    @ViewBuilder
+    private func serverSummaryRows(profile: BaoProfile) -> some View {
+        BaoAdaptiveStack(spacing: 10) {
+            BaoIconBadge(symbol: profile.isDemoProfile ? "flask.fill" : "server.rack", tint: BaoTheme.brand, size: 30)
+            Text(profile.displayName)
+                .font(.headline)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+            Spacer(minLength: 4)
+            if isTestingHealth {
+                ProgressView().controlSize(.small)
             }
+            if profile.isDemoProfile {
+                BaoStatusPill(title: "Demo", tint: BaoTheme.brand, symbol: "flask.fill")
+            } else if profile.openbao.isTLSPinned {
+                BaoStatusPill(title: "Pinned TLS", tint: BaoTheme.active, symbol: "lock.fill")
+            } else {
+                BaoStatusPill(title: "System CAs", tint: BaoTheme.elevated, symbol: "lock.trianglebadge.exclamationmark")
+            }
+        }
 
-            if let healthResult {
-                Label(
-                    healthResult.message,
-                    systemImage: healthResult.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
-                )
-                .font(.caption)
-                .foregroundStyle(healthResult.ok ? BaoTheme.active : .red)
-            }
+        if let healthResult {
+            Label(
+                healthResult.message,
+                systemImage: healthResult.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+            )
+            .font(.caption)
+            .foregroundStyle(healthResult.ok ? BaoTheme.active : .red)
         }
     }
 
@@ -565,16 +524,24 @@ struct DashboardView: View {
         }
     }
 
-    private func remoteStatusSection(profile: BaoProfile) -> some View {
+    /// The grant on the remote host: what is live, and the way to end it. Parts with nothing
+    /// granted are left out; pulling the list down refreshes.
+    @ViewBuilder
+    private func remoteStatusRows(profile: BaoProfile) -> some View {
         let headerState = model.targetStatus?.headerState ?? .inactive
         let active = model.targetStatus?.hasActiveGrant ?? false
         let showWarningHeader = headerState == .unknown
         let showActiveHeader = headerState == .active
-        return Section {
+        Group {
             HStack {
                 Label {
-                    Text(showWarningHeader ? "Status Unknown" : (showActiveHeader ? "Active Grant" : "No Active Grant"))
-                        .font(.subheadline.weight(.semibold))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(showWarningHeader ? "Status Unknown" : (showActiveHeader ? "Active Grant" : "No Active Grant"))
+                            .font(.subheadline.weight(.semibold))
+                        Text(profile.targetDisplayName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 } icon: {
                     if showWarningHeader {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -602,7 +569,7 @@ struct DashboardView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(status.entries) { entry in
+                    ForEach(status.entries.filter { $0.state != .inactive }) { entry in
                         let statusColor: Color = switch entry.state {
                         case .active: BaoTheme.active
                         case .unknown: BaoTheme.elevated
@@ -640,14 +607,6 @@ struct DashboardView: View {
                 }
             }
 
-            Button {
-                BaoHaptics.impact()
-                Task { await model.refreshVMStatus() }
-            } label: {
-                Label("Refresh Status", systemImage: "arrow.clockwise")
-            }
-            .disabled(model.isLoadingStatus)
-
             if active {
                 Button(role: .destructive) {
                     BaoHaptics.impact(.medium)
@@ -666,8 +625,6 @@ struct DashboardView: View {
                     Button("Cancel", role: .cancel) {}
                 }
             }
-        } header: {
-            Text(profile.targetDisplayName)
         }
     }
 

@@ -64,6 +64,10 @@ struct ManualProfileSheetView: View {
     @State private var remoteUser: String
     @State private var remoteHostKey: String
 
+    /// Optional settings (namespace, JWT overrides, mTLS, audit rules, extensions) stay folded
+    /// until asked for, or until the profile being edited already uses one.
+    @State private var showAdvanced: Bool
+
     @State private var validationError: String?
 
     init(model: AppModel, existing: BaoProfile?) {
@@ -113,6 +117,14 @@ struct ManualProfileSheetView: View {
         self._remotePort = State(initialValue: String(existing?.t3Granter.port ?? 22))
         self._remoteUser = State(initialValue: existing?.t3Granter.user ?? "granter")
         self._remoteHostKey = State(initialValue: existing?.t3Granter.hostKey ?? "")
+
+        let config = existing?.openbao
+        self._showAdvanced = State(
+            initialValue: config.map {
+                !$0.namespace.isEmpty || !$0.mtlsClientIdentity.isEmpty || !$0.extensions.isEmpty
+                    || audit.requireReason || audit.requireReasonForElevated || !audit.reasonPattern.isEmpty
+            } ?? false
+        )
     }
 
     var body: some View {
@@ -132,9 +144,11 @@ struct ManualProfileSheetView: View {
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                         .submitLabel(.done)
-                    BaoTextField("Namespace (optional, e.g. admin/prod)", text: $namespace)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                    if showAdvanced {
+                        BaoTextField("Namespace (optional, e.g. admin/prod)", text: $namespace)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
                     Stepper("Max Grant TTL: \(maxHours)h", value: $maxHours, in: 1...24)
                 }
 
@@ -148,15 +162,18 @@ struct ManualProfileSheetView: View {
                     BaoTextField("Bound Subject (sub)", text: $jwtSubject)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    BaoTextField("Bound Issuer (iss)", text: $jwtIssuer)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    BaoTextField("Bound Audience (aud)", text: $jwtAudience)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    BaoTextField("Token Role (auth/token/create/<role>)", text: $localTokenRole)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                    // These three have defaults that work for a mount `bao-buddy` set up.
+                    if showAdvanced {
+                        BaoTextField("Bound Issuer (iss)", text: $jwtIssuer)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        BaoTextField("Bound Audience (aud)", text: $jwtAudience)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        BaoTextField("Token Role (auth/token/create/<role>)", text: $localTokenRole)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
                 }
 
                 Section {
@@ -239,90 +256,11 @@ struct ManualProfileSheetView: View {
                         .baoCaption2Font(monospaced: true)
                         .frame(minHeight: 90)
                         .accessibilityLabel("CA Certificate PEM")
-                    BaoTextField("mTLS Client Cert CN or SHA-256 (optional)", text: $mtlsClientIdentity)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-
-                Section("Audit & Change-Ticket Policy (Optional)") {
-                    Toggle("Require reason on elevated grants", isOn: $requireReasonForElevated)
-                    Toggle("Require reason on all grants", isOn: $requireReason)
-                    BaoTextField("Ticket Regex (e.g. ^(INC|CHG)-[0-9]+)", text: $reasonPattern)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    BaoTextField("Reason prompt hint (optional)", text: $reasonPlaceholder)
-                }
-
-                Section {
-                    Menu {
-                        ForEach(BaoCredentialExtension.builtInTemplates) { template in
-                            Button {
-                                if !extensions.contains(where: { $0.id == template.id }) {
-                                    extensions.append(template)
-                                }
-                            } label: {
-                                Label(template.label, systemImage: template.icon)
-                            }
-                        }
-                    } label: {
-                        Label("Add Example Template…", systemImage: "puzzlepiece.extension")
-                    }
-
-                    ForEach($extensions) { $ext in
-                        Toggle(isOn: $ext.enabled) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(ext.displayLabel)
-                                    .font(.subheadline.weight(.medium))
-                                Text(verbatim: "\(ext.method.rawValue) \(ext.endpoint) → \(ext.deliverAs)")
-                                    .baoCaption2Font(monospaced: true)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .onDelete { offsets in
-                        extensions.remove(atOffsets: offsets)
-                    }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        BaoTextField("Extension ID (e.g. aws-sts)", text: $newExtID)
+                    if showAdvanced {
+                        BaoTextField("mTLS Client Cert CN or SHA-256 (optional)", text: $mtlsClientIdentity)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .font(.subheadline.monospaced())
-                        BaoTextField("Display label (e.g. AWS STS)", text: $newExtLabel)
-                        BaoTextField("OpenBao endpoint (e.g. aws/sts/deploy)", text: $newExtEndpoint)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .font(.subheadline.monospaced())
-                        BaoTextField("OpenBao policy (optional)", text: $newExtPolicy)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .font(.subheadline.monospaced())
-                        BaoTextField("Filename (e.g. aws-creds.json)", text: $newExtDeliverAs)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .font(.subheadline.monospaced())
-                        Picker("HTTP Method", selection: $newExtMethod) {
-                            Text(verbatim: "POST").tag(BaoExtensionMethod.post)
-                            Text(verbatim: "GET").tag(BaoExtensionMethod.get)
-                        }
-                        .baoSegmentedPicker()
-                        Toggle("Elevated (highlights in orange)", isOn: $newExtElevated)
-                        Button {
-                            addExtension()
-                        } label: {
-                            Label("Add Extension", systemImage: "plus.circle.fill")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .disabled(
-                            newExtID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                            newExtEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        )
                     }
-                    .padding(.vertical, 4)
-                } header: {
-                    Text("Credential Extensions (Optional)")
-                } footer: {
-                    Text("Invoke dynamic OpenBao secrets engines (AWS STS, Kubernetes, Database, PKI, GitHub) using the grant token.")
                 }
 
                 Section {
@@ -348,6 +286,95 @@ struct ManualProfileSheetView: View {
                     Text("Remote SSH Target (Optional)")
                 } footer: {
                     Text("Leave off to mint scoped OpenBao/Vault tokens directly for copying to your clipboard.")
+                }
+
+                Section {
+                    Toggle("Advanced Options", isOn: $showAdvanced.animation())
+                        .accessibilityIdentifier("advancedOptions")
+                }
+
+                if showAdvanced {
+                    Section("Audit & Change-Ticket Policy (Optional)") {
+                        Toggle("Require reason on elevated grants", isOn: $requireReasonForElevated)
+                        Toggle("Require reason on all grants", isOn: $requireReason)
+                        BaoTextField("Ticket Regex (e.g. ^(INC|CHG)-[0-9]+)", text: $reasonPattern)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        BaoTextField("Reason prompt hint (optional)", text: $reasonPlaceholder)
+                    }
+
+                    Section {
+                        Menu {
+                            ForEach(BaoCredentialExtension.builtInTemplates) { template in
+                                Button {
+                                    if !extensions.contains(where: { $0.id == template.id }) {
+                                        extensions.append(template)
+                                    }
+                                } label: {
+                                    Label(template.label, systemImage: template.icon)
+                                }
+                            }
+                        } label: {
+                            Label("Add Example Template…", systemImage: "puzzlepiece.extension")
+                        }
+
+                        ForEach($extensions) { $ext in
+                            Toggle(isOn: $ext.enabled) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(ext.displayLabel)
+                                        .font(.subheadline.weight(.medium))
+                                    Text(verbatim: "\(ext.method.rawValue) \(ext.endpoint) → \(ext.deliverAs)")
+                                        .baoCaption2Font(monospaced: true)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .onDelete { offsets in
+                            extensions.remove(atOffsets: offsets)
+                        }
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            BaoTextField("Extension ID (e.g. aws-sts)", text: $newExtID)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .font(.subheadline.monospaced())
+                            BaoTextField("Display label (e.g. AWS STS)", text: $newExtLabel)
+                            BaoTextField("OpenBao endpoint (e.g. aws/sts/deploy)", text: $newExtEndpoint)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .font(.subheadline.monospaced())
+                            BaoTextField("OpenBao policy (optional)", text: $newExtPolicy)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .font(.subheadline.monospaced())
+                            BaoTextField("Filename (e.g. aws-creds.json)", text: $newExtDeliverAs)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .font(.subheadline.monospaced())
+                            Picker("HTTP Method", selection: $newExtMethod) {
+                                Text(verbatim: "POST").tag(BaoExtensionMethod.post)
+                                Text(verbatim: "GET").tag(BaoExtensionMethod.get)
+                            }
+                            .baoSegmentedPicker()
+                            Toggle("Elevated (highlights in orange)", isOn: $newExtElevated)
+                            Button {
+                                addExtension()
+                            } label: {
+                                Label("Add Extension", systemImage: "plus.circle.fill")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .disabled(
+                                newExtID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                                newExtEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            )
+                        }
+                        .padding(.vertical, 4)
+                    } header: {
+                        Text("Credential Extensions (Optional)")
+                    } footer: {
+                        Text("Invoke dynamic OpenBao secrets engines (AWS STS, Kubernetes, Database, PKI, GitHub) using the grant token.")
+                    }
+
                 }
             }
             .navigationTitle(existingID == nil ? "Add Server" : "Edit Server")

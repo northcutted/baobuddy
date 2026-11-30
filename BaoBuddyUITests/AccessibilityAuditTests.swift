@@ -81,6 +81,8 @@ final class AccessibilityAuditTests: XCTestCase {
 
     private func auditDemoFlow(_ app: XCUIApplication) {
         let review = app.buttons["Review & Approve"]
+        // The last row of the Grants list; Review & Approve is pinned below the list, so it is not the end.
+        let lastRow = app.textFields["Why is this grant needed?"]
         if !app.staticTexts["Demo OpenBao"].waitForExistence(timeout: 15) {
             // The first launch after installing has come up without its launch
             // arguments (on the welcome screen); a second launch has them.
@@ -88,10 +90,11 @@ final class AccessibilityAuditTests: XCTestCase {
             app.launch()
         }
         XCTAssertTrue(app.staticTexts["Demo OpenBao"].waitForExistence(timeout: 15), "Grants opens in Demo Mode.")
-        auditScrolling("Grants", until: review, in: app)
+        auditScrolling("Grants", until: lastRow, in: app)
+        XCTAssertTrue(isRevealed(review, in: app), "Review & Approve is pinned on screen.")
 
         // A standard grant: the default read-only policy.
-        XCTAssertTrue(reveal(review, in: app), "Review & Approve can be reached.")
+        XCTAssertTrue(isRevealed(review, in: app), "Review & Approve is on screen without scrolling.")
         review.tap()
         let approve = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Approve'")).firstMatch
         XCTAssertTrue(approve.waitForExistence(timeout: 5), "The approval sheet opens.")
@@ -107,7 +110,10 @@ final class AccessibilityAuditTests: XCTestCase {
         // The banner is the list's first row, which a lazy list loads only near the top.
         scrollToTop(in: app)
         XCTAssertTrue(granted.waitForExistence(timeout: 15), "The grant becomes active.")
-        auditScrolling("Grants, active grant", until: revoke, in: app)
+        auditScrolling("Grants, active grant", until: lastRow, in: app)
+        // Revoke Grant is in the status section at the top; its row is lazy until scrolled near.
+        scrollToTop(in: app)
+        XCTAssertTrue(reveal(revoke, in: app), "Revoke Grant shows with the active grant.")
 
         // An elevated grant: add the elevated Kubernetes policy.
         // The active-grant audit ends below the lazy policy rows.
@@ -119,7 +125,7 @@ final class AccessibilityAuditTests: XCTestCase {
             knob.tap()
         }
         XCTAssertEqual(knob.value as? String, "1", "The elevated policy is selected.")
-        XCTAssertTrue(reveal(review, in: app))
+        XCTAssertTrue(isRevealed(review, in: app), "Review & Approve stays on screen.")
         review.tap()
         XCTAssertTrue(app.staticTexts["Elevated Grant"].waitForExistence(timeout: 5), "The sheet says the grant is elevated.")
         auditScrolling("Approve, elevated", until: payload, in: app)
@@ -140,12 +146,29 @@ final class AccessibilityAuditTests: XCTestCase {
         auditScrolling("Settings", until: help, in: app)
 
         scrollToTop(in: app)
-        let addServer = app.buttons["Add Server Manually…"]
-        XCTAssertTrue(reveal(addServer, in: app), "Add Server Manually can be reached.")
+        let addServerMenu = app.buttons["addServerMenu"]
+        XCTAssertTrue(reveal(addServerMenu, in: app), "Add Server can be reached.")
+        addServerMenu.tap()
+        let addServer = app.buttons["addServerManually"]
+        XCTAssertTrue(addServer.waitForExistence(timeout: 5), "The Add Server menu opens.")
         addServer.tap()
         let cancel = app.navigationBars.buttons["Cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5), "The server editor opens.")
-        auditScrolling("Server editor", until: app.switches["Deliver Grants Over SSH"], in: app)
+        let advanced = app.switches["advancedOptions"]
+        // The form is lazy, so the switch exists only once scrolled near.
+        auditScrolling("Server editor", until: advanced, in: app)
+        // The audit leaves the app busy for a moment, so look for the switch again, from the top if need be.
+        if !reveal(advanced, in: app) {
+            scrollToTop(in: app)
+            XCTAssertTrue(reveal(advanced, in: app), "Advanced Options can be reached.")
+        }
+        XCTAssertEqual(advanced.value as? String, "0", "Advanced Options starts off for a new server.")
+        // Switch Advanced Options on so the folded sections are audited too. The folded sections lie below the
+        // switch, so the audit that follows reaching "Add Extension" also proves the switch took effect (the
+        // switch itself may scroll out of view).
+        let advancedSwitch = advanced.switches.firstMatch.exists ? advanced.switches.firstMatch : advanced
+        advancedSwitch.tap()
+        auditScrolling("Server editor, advanced", until: app.buttons["Add Extension"], in: app)
         cancel.tap()
 
         XCTAssertTrue(reveal(help, in: app), "Help & About can be reached.")
@@ -255,6 +278,15 @@ final class AccessibilityAuditTests: XCTestCase {
         case .textClipped where element.map(Self.isWrappedText) == true:
             return "Text that wraps over two or more lines, beneath its row's icon at this size; the screenshot "
                 + "shows every line in full (nothing in the app limits these to fewer lines)."
+        case .textClipped where UIDevice.current.userInterfaceIdiom == .pad && name.hasPrefix("Grants")
+            && element.map({ ["Demo Delivery", "Duration"].contains($0.label) && isWholeAbovePinnedButton($0, in: app) }) == true:
+            return "A row's text the audit calls possibly clipped on iPad at this size, though it lies wholly above "
+                + "the pinned Review & Approve button and the screenshot shows it in full; the same rows pass on the "
+                + "other pages, where the list has scrolled."
+        case .textClipped where UIDevice.current.userInterfaceIdiom == .pad && name.hasPrefix("Grants")
+            && element.map({ !$0.frame.intersects(app.windows.firstMatch.frame) }) == true:
+            return "A node whose frame lies wholly outside the screen (the Audit Reason field's text, which the "
+                + "screenshot shows in full at the list's end), so no part of it is on screen to be clipped."
         case .dynamicType where element == nil, .textClipped where element == nil:
             if !issue.detailedDescription.contains("SwiftUI") {
                 return "UIKit bar text (the inline navigation bar title, or the iPad tab bar's tabs), which keeps "
@@ -297,6 +329,13 @@ final class AccessibilityAuditTests: XCTestCase {
     /// Screens presented as sheets, which on iPad float over the screen they came from.
     private static let sheetScreens = ["Approve, ", "Recent Activity", "Server editor", "Help & About", "Guided Server Setup"]
 
+    /// A text element that lies wholly in view above the pinned Review & Approve button.
+    private func isWholeAbovePinnedButton(_ element: any XCUIElementSnapshot, in app: XCUIApplication) -> Bool {
+        let review = app.buttons["reviewAndApprove"]
+        guard element.elementType == .staticText, review.exists else { return false }
+        return element.frame.maxY < review.frame.minY && element.frame.minY > app.navigationBars.firstMatch.frame.maxY
+    }
+
     private func isNavigationBarButton(_ element: any XCUIElementSnapshot, in app: XCUIApplication) -> Bool {
         guard element.elementType == .button else { return false }
         return app.navigationBars.allElementsBoundByIndex.contains { $0.frame.contains(element.frame) }
@@ -320,6 +359,7 @@ final class AccessibilityAuditTests: XCTestCase {
         audit(screen, in: app, file: file, line: line)
         var atEnd = isRevealed(last, in: app)
         var page = 1
+        var unmoved = 0
         var view = app.screenshot().pngRepresentation
         while !atEnd, page < 60 {
             page += 1
@@ -328,7 +368,13 @@ final class AccessibilityAuditTests: XCTestCase {
             atEnd = isRevealed(last, in: app)
             // A drag that moves nothing means the list is at its end without `last`.
             let next = app.screenshot().pngRepresentation
-            if next == view { break }
+            if next == view {
+                // One drag that moves nothing can be a missed touch; two in a row is the end.
+                unmoved += 1
+                if unmoved >= 2 { break }
+                continue
+            }
+            unmoved = 0
             view = next
             if Self.auditsEveryScreen || atEnd {
                 audit(atEnd ? "\(screen), end" : "\(screen), page \(page)", in: app, file: file, line: line)
@@ -368,6 +414,16 @@ final class AccessibilityAuditTests: XCTestCase {
             let x = details.frame.width * 0.15
             high = origin.withOffset(CGVector(dx: x, dy: top - details.frame.minY + height * 0.2))
             low = origin.withOffset(CGVector(dx: x, dy: top - details.frame.minY + height * 0.8))
+        } else if app.buttons["reviewAndApprove"].exists, app.buttons["reviewAndApprove"].isHittable, list.elementType == .collectionView {
+            // Review & Approve is pinned over the bottom of the Grants list (a quarter of it at AX5):
+            // drag in the part above it.
+            let review = app.buttons["reviewAndApprove"]
+            let origin = list.coordinate(withNormalizedOffset: .zero)
+            let topY = list.frame.height * 0.2
+            let height = review.frame.minY - list.frame.minY - topY - 24
+            let x = list.frame.width * 0.04
+            high = origin.withOffset(CGVector(dx: x, dy: topY + height * 0.1))
+            low = origin.withOffset(CGVector(dx: x, dy: topY + height * 0.9))
         } else {
             let x = edgeX(of: list)
             low = list.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.75))

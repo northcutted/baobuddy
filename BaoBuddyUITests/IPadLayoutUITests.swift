@@ -110,7 +110,10 @@ final class IPadLayoutUITests: XCTestCase {
             fallbackLowerElement: app.buttons["Help & About"],
             in: app,
             window: landscapeWindow,
-            context: "Settings-landscape"
+            context: "Settings-landscape",
+            // Settings is shorter now (one Add Server row, no Recent Activity row), so on a 13-inch iPad in
+            // landscape it overflows by only about 16 pt; the list still has to move.
+            minimumMovement: 8
         )
     }
 
@@ -192,13 +195,21 @@ final class IPadLayoutUITests: XCTestCase {
         )
 
         let reviewButton = app.buttons["Review & Approve"]
-        assertMarginScrollMoved(
-            row: demoCardCell,
-            fallbackLowerElement: reviewButton,
-            in: app,
-            window: window,
-            context: "Grants-\(orientationLabel)"
-        )
+        let lastRow = app.textFields["Why is this grant needed?"]
+        if lastRow.exists && lastRow.isHittable {
+            // The Grants list is short now (one server row, only active status entries), so on a tall iPad it can
+            // fit without scrolling; there is nothing to drag then. Landscape still overflows and is checked.
+            XCTContext.runActivity(named: "Grants (\(orientationLabel)) fits on screen; margin scroll not applicable") { _ in }
+        } else {
+            assertMarginScrollMoved(
+                row: demoCardCell,
+                // Review & Approve is pinned below the list, so a row near the list's end shows the scroll.
+                fallbackLowerElement: app.textFields["Why is this grant needed?"],
+                in: app,
+                window: window,
+                context: "Grants-\(orientationLabel)"
+            )
+        }
 
         if reviewButton.waitForExistence(timeout: 2), reviewButton.isHittable {
             assertCenteredReadableColumn(element: reviewButton, in: window, context: "Review & Approve (\(orientationLabel))")
@@ -299,7 +310,8 @@ final class IPadLayoutUITests: XCTestCase {
         fallbackLowerElement: XCUIElement,
         in app: XCUIApplication,
         window: XCUIElement,
-        context: String
+        context: String,
+        minimumMovement: CGFloat = 30
     ) {
         waitForFrameToSettle(element: row, in: window)
         let beforeFrame = row.frame
@@ -313,7 +325,7 @@ final class IPadLayoutUITests: XCTestCase {
             if row.exists {
                 let current = row.frame
                 lastFrame = current
-                if current.minY < beforeFrame.minY - 30 {
+                if current.minY < beforeFrame.minY - minimumMovement {
                     scrolled = true
                     break
                 }

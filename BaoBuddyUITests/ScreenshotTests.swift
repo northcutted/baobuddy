@@ -38,7 +38,7 @@ final class ScreenshotTests: XCTestCase {
         let credentials = app.switches["extension-db-demo"]
         XCTAssertTrue(reveal(credentials, in: app), "The demo credentials toggle can be reached.")
         setSwitch(credentials, on: true)
-        XCTAssertTrue(reveal(review, in: app), "Review & Approve can be reached.")
+        XCTAssertTrue(review.isHittable, "Review & Approve is pinned on screen.")
         review.tap()
         let approve = app.buttons["approveGrant"]
         XCTAssertTrue(approve.waitForExistence(timeout: 10), "The approval sheet opens.")
@@ -58,7 +58,7 @@ final class ScreenshotTests: XCTestCase {
         let delivery = app.segmentedControls["demoDeliveryPicker"]
         XCTAssertTrue(reveal(delivery, in: app), "The demo delivery picker can be reached.")
         delivery.buttons.element(boundBy: 1).tap()
-        XCTAssertTrue(reveal(review, in: app))
+        XCTAssertTrue(review.isHittable, "Review & Approve is pinned on screen.")
         review.tap()
         XCTAssertTrue(approve.waitForExistence(timeout: 10), "The approval sheet opens for the direct token.")
         settle()
@@ -89,14 +89,17 @@ final class ScreenshotTests: XCTestCase {
 
         // 03: Settings with the server-scoped approval key.
         settingsTab(in: app).tap()
+        let addServerMenu = app.buttons["addServerMenu"]
         let setup = app.buttons["guidedServerSetup"]
-        XCTAssertTrue(app.buttons["addServerManually"].waitForExistence(timeout: 10), "Settings opens.")
+        XCTAssertTrue(addServerMenu.waitForExistence(timeout: 10), "Settings opens.")
         scrollToTop(in: app)
         settle()
         snapshot("03_Settings")
 
         // 06: Guided Server Setup, the first step of adding a server.
-        XCTAssertTrue(reveal(setup, in: app), "Guided Server Setup can be reached.")
+        XCTAssertTrue(reveal(addServerMenu, in: app), "Add Server can be reached.")
+        addServerMenu.tap()
+        XCTAssertTrue(setup.waitForExistence(timeout: 5), "The Add Server menu opens.")
         setup.tap()
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), "Setup opens.")
         settle()

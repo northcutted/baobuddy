@@ -11,7 +11,6 @@ struct SettingsView: View {
     @State private var profileDraft: String = ""
     @State private var showImportSheet: Bool = false
     @State private var showQRScanner: Bool = false
-    @State private var showActivitySheet: Bool = false
     @State private var editingProfile: BaoProfile?
     @State private var showAddManualSheet: Bool = false
     @State private var showSetupWizard: Bool = false
@@ -35,7 +34,10 @@ struct SettingsView: View {
                 }
                 serversSection
                 hardwareIdentitySection
-                sshDeliverySection
+                // The SSH key matters only once a server delivers to a remote host.
+                if !model.sshPublicKey.isEmpty || model.profiles.contains(where: \.hasRemoteTarget) {
+                    sshDeliverySection
+                }
                 helpSection
             }
             .listStyle(.insetGrouped)
@@ -43,15 +45,6 @@ struct SettingsView: View {
             .baoReadableWidth()
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(horizontalSizeClass == .regular ? .inline : .large)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showHelpSheet = true
-                    } label: {
-                        Label("Help", systemImage: "questionmark.circle")
-                    }
-                }
-            }
             .sheet(isPresented: $showImportSheet) {
                 importJSONSheet
                     .presentationSizing(.form)
@@ -77,10 +70,6 @@ struct SettingsView: View {
                     model.stageImport(scanned)
                 }
                 .presentationSizing(.form)
-            }
-            .sheet(isPresented: $showActivitySheet) {
-                ActivitySheetView(model: model)
-                    .presentationSizing(.form)
             }
         }
     }
@@ -166,25 +155,37 @@ struct SettingsView: View {
             }
 
             if !model.areProfilesLocked {
-                Button {
-                    showQRScanner = true
+                // Every way to add a server, behind one row.
+                Menu {
+                    Button {
+                        showQRScanner = true
+                    } label: {
+                        Label("Scan Pairing QR Code…", systemImage: "qrcode.viewfinder")
+                    }
+                    Button {
+                        profileDraft = ""
+                        showImportSheet = true
+                    } label: {
+                        Label("Import Profile JSON…", systemImage: "doc.badge.arrow.up")
+                    }
+                    Button {
+                        showAddManualSheet = true
+                    } label: {
+                        Label("Add Server Manually…", systemImage: "slider.horizontal.3")
+                    }
+                    .accessibilityIdentifier("addServerManually")
+                    Button {
+                        showSetupWizard = true
+                    } label: {
+                        Label("Guided Server Setup…", systemImage: "wand.and.stars")
+                    }
+                    .accessibilityIdentifier("guidedServerSetup")
                 } label: {
-                    Label("Scan Pairing QR Code…", systemImage: "qrcode.viewfinder")
+                    Label("Add Server", systemImage: "plus")
+                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
-
-                Button {
-                    profileDraft = ""
-                    showImportSheet = true
-                } label: {
-                    Label("Import Profile JSON…", systemImage: "doc.badge.arrow.up")
-                }
-
-                Button {
-                    showAddManualSheet = true
-                } label: {
-                    Label("Add Server Manually…", systemImage: "plus")
-                }
-                .accessibilityIdentifier("addServerManually")
+                .accessibilityIdentifier("addServerMenu")
             }
         } header: {
             Text("OpenBao / Vault Servers")
@@ -317,8 +318,6 @@ struct SettingsView: View {
             }
         } header: {
             Text("Hardware Approval Key")
-        } footer: {
-            Text("Non-exportable EC P-256 key stored inside Apple's Secure Enclave, scoped per server deployment.")
         }
     }
 
@@ -379,8 +378,6 @@ struct SettingsView: View {
                     )
                 }
             }
-        } header: {
-            Text("2. Remote Host SSH Key (Optional)")
         }
     }
 
@@ -400,19 +397,6 @@ struct SettingsView: View {
                 } label: {
                     Label("Try Demo Mode", systemImage: "flask")
                 }
-            }
-            Button {
-                showActivitySheet = true
-            } label: {
-                Label("Recent Activity…", systemImage: "clock.arrow.circlepath")
-            }
-            if !model.areProfilesLocked {
-                Button {
-                    showSetupWizard = true
-                } label: {
-                    Label("Guided Server Setup…", systemImage: "wand.and.stars")
-                }
-                .accessibilityIdentifier("guidedServerSetup")
             }
             Button {
                 showHelpSheet = true
