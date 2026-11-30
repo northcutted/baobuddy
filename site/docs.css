@@ -1,0 +1,25 @@
+:root { color-scheme: light dark; --paper: #fffcf7; --ink: #262923; --muted: #526058; --line: #cbd7cd; --accent: #086455; --wash: #edf3ee; }
+@media (prefers-color-scheme: dark) { :root { --paper: #171d19; --ink: #e6ede7; --muted: #b1beb5; --line: #37463c; --accent: #88dac8; --wash: #232d26; } }
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); font: 16px/1.65 -apple-system, BlinkMacSystemFont, sans-serif; }
+body { max-width: 1150px; margin: auto; padding: 0 clamp(16px, 4vw, 54px) 60px; }
+a { color: var(--accent); text-underline-offset: .16em; }
+header { display: flex; align-items: center; gap: 16px; padding: 20px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+header a { color: var(--ink); display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 700; font-size: 21px; }
+header img { border-radius: 8px; }
+.layout { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: clamp(25px, 5vw, 72px); }
+nav { display: flex; flex-direction: column; align-self: start; position: sticky; top: 0; padding: 32px 0; gap: 6px; }
+nav a { color: var(--muted); text-decoration: none; padding: 4px 8px; }
+nav a:hover, nav a[aria-current] { background: var(--wash); color: var(--accent); border-radius: 4px; }
+main { min-width: 0; max-width: 780px; overflow-wrap: break-word; }
+h1,h2,h3 { line-height: 1.19; text-wrap: balance; }
+h1 { font-size: clamp(32px, 5vw, 49px); letter-spacing: -.04em; margin: 32px 0 20px; }
+h2 { margin: 1.7em 0 .5em; font-size: 26px; } h3 { margin-top: 1.5em; }
+li { margin-bottom: .45em; }
+img, video { max-width: 100%; height: auto; }
+pre, code { font-family: ui-monospace, monospace; font-size: .92em; }
+pre { overflow: auto; background: var(--wash); padding: 16px; border-radius: 7px; }
+blockquote { margin: 1em 0; border-left: 3px solid var(--accent); padding-left: 15px; }
+table { border-collapse: collapse; display: block; overflow: auto; } td, th { border: 1px solid var(--line); padding: 8px; text-align: left; }
+.skip { position: absolute; left: -9999px; }.skip:focus { position: static; }
+@media (max-width: 740px) { .layout { display: block; } nav { position: static; flex-direction: row; flex-wrap: wrap; gap: 2px 8px; padding: 12px 0; border-bottom: 1px solid var(--line); } nav a { font-size: 14px; } }

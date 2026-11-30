@@ -1,0 +1,55 @@
+name: Docs Site
+
+# Publishes the repository's Markdown as https://northcutted.github.io/baobuddy/. The App Store
+# listing's marketing, privacy and support URLs point there.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**/*.md"
+      - "docs/**"
+      - "site/**"
+      - "Branding/png/baobuddy-app-icon-256.png"
+      - "app-store/screenshots-raw/en-US/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Render the site
+        run: pipx run site/render.py --site _site
+
+      - name: Check the pages the App Store listing links to
+        run: test -s _site/index.html -a -s _site/privacy/index.html -a -s _site/support/index.html
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
