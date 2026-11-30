@@ -8,7 +8,7 @@ Please **do not** open a public GitHub issue for security vulnerabilities. Follo
 ## Local Development
 
 ### Prerequisites
-- macOS 15+ with Xcode 16+ (Swift 6)
+- macOS with the project’s Xcode toolchain. See [the tested Xcode versions](.github/ios-release.json).
 - Optional: Go 1.24+ (for `receiver/`), OpenBao (`bao`) for live E2E tests, OpenTofu (`tofu`) for IaC validation, and SwiftLint (`brew install swiftlint`).
 
 ### Running Tests & Checks
@@ -28,6 +28,17 @@ make -C receiver test
 # Live OpenBao + receiver + Swift JWT end-to-end integration test
 bash scripts/integration-test-openbao.sh
 ```
+
+### Preview the docs on your Mac
+
+Edit the Markdown in the checkout, then render a local copy. The renderer uses Python and the Markdown version pinned in the script. With that dependency cached, add `--offline` to the `uv run` command to build without a network connection.
+
+```bash
+uv run --script site/render.py
+open build/docs-preview/index.html
+```
+
+The pages link to assets in the checkout. You can open them directly without running a web server.
 
 ### Client and receiver compatibility
 

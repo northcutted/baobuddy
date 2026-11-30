@@ -42,7 +42,7 @@ grant is revoked or (on the receiver) the artifact expires.
 
 ## 1. Built-In Example Templates (Disabled by Default)
 
-BaoBuddy ships 5 example templates in **Server Settings → Credential Extensions (Optional)** — all **disabled by default** so new users start with a clean UI:
+BaoBuddy ships 5 example templates in the server form under **Advanced Options → Credential Extensions** — all **disabled by default** so new users start with a clean UI:
 
 | Template ID | OpenBao / Vault Endpoint | Method | Delivered File | Typical Use Case |
 | --- | --- | --- | --- | --- |
@@ -52,13 +52,13 @@ BaoBuddy ships 5 example templates in **Server Settings → Credential Extension
 | `pki-cert` | `pki/issue/service` | `POST` | `tls-cert.json` | Short-lived mTLS / TLS certificate & key |
 | `git-push` | `github/token/push` | `POST` | `push-token` | 1-hour GitHub App installation token (`vault-plugin-secrets-github`) |
 
-Enable any template in **Settings → Servers → Edit… → Credential Extensions**, adjust its OpenBao endpoint path to match your mount/role name, and save.
+Enable any template in **Settings → Servers → Edit…**, turn on **Advanced Options**, then open **Credential Extensions**, adjust its OpenBao endpoint path to match your mount/role name, and save.
 
 ---
 
 ## 2. Creating a Custom Extension
 
-Add an entry to `openbao.extensions` in your server profile JSON (or create one directly in **Edit Server → Credential Extensions**):
+Add an entry to `openbao.extensions` in your server profile JSON (or create one directly in **Edit Server → Advanced Options → Credential Extensions**):
 
 ```json
 {

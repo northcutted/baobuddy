@@ -1,47 +1,74 @@
-# `baobuddy-receiver`
+# Receive a grant over SSH
 
-Portable, zero-dependency, statically compiled Go binary (`CGO_ENABLED=0`) for receiving BaoBuddy grants over SSH on any Linux (`amd64`/`arm64`), macOS (`arm64`/`amd64`), or FreeBSD (`amd64`) host.
+Install the receiver on a machine where a workload needs credentials. When your iPhone or Mac connects, the host’s existing SSH service runs `baobuddy-receiver` for that request. On install, the receiver checks the token with your OpenBao or Vault server, writes the approved files, and exits. Local Mac grants and iPhone Direct Token mode don’t need a receiver.
 
-## Features
-- **Zero third-party dependencies**: Go standard library only, so it's easy to audit. (A FIPS build with `GOFIPS140` is possible with Go 1.24+, but the Makefile and CI don't build or test one.)
-- **Server-side verification**: Calls OpenBao/Vault `/v1/auth/token/lookup-self` (with optional `X-Vault-Namespace`, and an optional `ca_cert_path` that replaces the system roots) before accepting any token. It refuses renewable, non-orphan, batch, and over-TTL tokens, and optionally tokens whose policies aren't in `allowed_policies` or whose metadata doesn't match `required_meta` (for example `{"on": "remote"}`). Redirects are never followed, so a token can't be forwarded to another host.
-- **Revocation and cleanup.** A successful `revoke` requires local cleanup to finish. If OpenBao confirms revocation and a credential file cannot be removed, the command exits with an error. Correct the filesystem problem and rerun `revoke`. The receiver can recognize a confirmed revocation for the same token.
-- **Grant replacement.** The receiver stages the new token, SSH certificate, push token, artifacts and expiry record before replacing the active grant. A failed install restores the previous files. If the process exits during publication, the next locked receiver command recovers the grant. If a delivery mount is unavailable, restore it at its original path and retry. Revoke the active grant before changing its delivery paths. Workloads reading several paths independently can observe a replacement in progress.
-- **Enterprise SIEM & Observability**:
-  - Native **OpenTelemetry OTLP/HTTP JSON** exporter (`/v1/logs` and `/v1/metrics`) for Splunk, Datadog, Grafana Alloy, Elastic, or any OTel Collector.
-  - Structured JSONL audit log (`audit_log_path`, zero secrets).
-  - Prometheus `node_exporter` textfile gauge metrics (`metrics_file_path`).
+If you haven’t made a grant yet, start with [the setup guide](../docs/SETUP.md). This page covers the destination host.
 
 ## Quick Install
 
-1. Download the binary for your operating system and architecture from a `receiver-v*` release. For example, to install a published Linux amd64 build, set `version` to the receiver version you want and run these commands in an empty directory:
-   ```bash
-   version=0.1.0
-   asset="baobuddy-receiver-${version}-linux-amd64"
-   repo=northcutted/baobuddy
-   workflow="$repo/.github/workflows/release-receiver.yml"
-   gh release download "receiver-v${version}" --repo "$repo" --pattern "$asset" --pattern SHA256SUMS.txt &&
-     gh attestation verify SHA256SUMS.txt --repo "$repo" --signer-workflow "$workflow" &&
-     gh attestation verify "$asset" --repo "$repo" --signer-workflow "$workflow" &&
-     shasum -a 256 "$asset" | grep -Fx -f SHA256SUMS.txt &&
-     sudo install -m 0755 "$asset" /usr/local/bin/baobuddy-receiver
-   ```
-   To build from source in the `receiver` directory instead:
-   ```bash
-   make build
-   sudo install -m 0755 baobuddy-receiver /usr/local/bin/baobuddy-receiver
-   ```
-2. Create a dedicated `granter` user and `/etc/baobuddy/receiver.json` from `deploy/config.example.json`. The file may hold OTLP auth headers, so make it `root:granter` mode `0640`. Unknown keys are rejected; give `file_mode` as a quoted octal string (`"0600"` or `"0640"`).
-3. Create the state directory. On Linux, install `deploy/baobuddy-receiver.tmpfiles.conf` as `/etc/tmpfiles.d/baobuddy-receiver.conf` and run `sudo systemd-tmpfiles --create`; `/run` is cleared at every boot. On macOS or FreeBSD, set `state_dir` to a directory owned by `granter` with mode `0750`.
-4. Authorize your Mac/iPhone BaoBuddy Secure Enclave SSH key (`bao-buddy ssh-key`) with an OpenSSH forced command in `~granter/.ssh/authorized_keys`:
-   ```text
-   command="/usr/local/bin/baobuddy-receiver --config /etc/baobuddy/receiver.json",restrict ecdsa-sha2-nistp256 AAAA... baobuddy-mac
-   ```
-5. Verify connectivity:
-   ```bash
-   sudo -u granter /usr/local/bin/baobuddy-receiver --config /etc/baobuddy/receiver.json doctor
-   ```
-6. Optionally install the `systemd` timer from `deploy/` to sweep expired files every minute.
+### 1. Install the binary on the destination
+
+From the source checkout, use Go 1.24 or later and Make. The receiver uses the Go standard library.
+
+```bash
+cd receiver
+make build
+sudo install -m 0755 baobuddy-receiver /usr/local/bin/baobuddy-receiver
+```
+
+For a published receiver build, follow [Verify a release binary](#verify-a-release-binary).
+
+### 2. Create the receiver account
+
+Create a dedicated SSH login named `granter`, with its own group and home directory. It needs a shell that can execute the SSH forced command and no administrative privileges. As an administrator, create `/etc/baobuddy`. On a fresh host, install [config.example.json](deploy/config.example.json) there as `receiver.json`, owned by `root:granter` with mode `0640`. Keep existing configurations when upgrading.
+
+### 3. Edit the configuration
+
+Set `openbao_addr` to the issuer’s HTTPS address. Set `namespace` if you use one. Point `ca_cert_path` at the trusted PEM, or omit the setting to use system roots. Set `allowed_policies` to the policies intended for this workload. Leave `required_meta.on` set to `remote` for the setup guide.
+
+### 4. Create the state directory
+
+On Linux with systemd, install [the tmpfiles entry](deploy/baobuddy-receiver.tmpfiles.conf) as `/etc/tmpfiles.d/baobuddy-receiver.conf` and run `sudo systemd-tmpfiles --create /etc/tmpfiles.d/baobuddy-receiver.conf`. This recreates `/run/baobuddy` after a reboot. On macOS or FreeBSD, choose a `state_dir` owned by `granter` with mode `0750`.
+
+### 5. Restrict the delivery key
+
+In the receiver account’s `~/.ssh/authorized_keys`, append one line per approving device. Replace the example key below with the full public key from `bao-buddy ssh-key` on the Mac or **Remote Host SSH Key** in Settings on the iPhone. Keep the command and restrictions on the same line as the key. Give the account ownership of `.ssh` (mode `0700`) and `authorized_keys` (mode `0600`).
+
+```text
+command="/usr/local/bin/baobuddy-receiver --config /etc/baobuddy/receiver.json",restrict ecdsa-sha2-nistp256 AAAA... baobuddy-mac
+```
+
+### 6. Run the checks as the receiver account
+
+```bash
+sudo -u granter /usr/local/bin/baobuddy-receiver --config /etc/baobuddy/receiver.json doctor
+```
+
+Check the issuer and state directory results. For a separate workload account, set [read permissions](#share-credentials-with-a-workload). Return to the [remote grant walkthrough](../docs/SETUP.md#6-deliver-a-grant-to-a-remote-host) to pin the SSH host key, send a grant, and revoke it. On systemd hosts, the [optional cleanup timer](deploy/baobuddy-receiver-cleanup.timer) sweeps expired files.
+
+## Verify a release binary
+
+Receiver releases carry five builds: Linux and macOS for amd64 and arm64, and FreeBSD for amd64. In an empty directory, set the version to a published `receiver-v*` tag’s numeric version and select the asset for your host. This example verifies and installs Linux amd64.
+
+```bash
+version=0.1.0
+asset="baobuddy-receiver-${version}-linux-amd64"
+repo=northcutted/baobuddy
+workflow="$repo/.github/workflows/release-receiver.yml"
+gh release download "receiver-v${version}" --repo "$repo" --pattern "$asset" --pattern SHA256SUMS.txt &&
+  gh attestation verify SHA256SUMS.txt --repo "$repo" --signer-workflow "$workflow" &&
+  gh attestation verify "$asset" --repo "$repo" --signer-workflow "$workflow" &&
+  shasum -a 256 "$asset" | grep -Fx -f SHA256SUMS.txt &&
+  sudo install -m 0755 "$asset" /usr/local/bin/baobuddy-receiver
+```
+
+## What happens to existing credentials?
+
+The receiver checks the token with `lookup-self` before installing it. It rejects redirects, renewable or non-orphan tokens, batch tokens, and grants that exceed the configured lifetime. It also checks any configured policy and metadata restrictions.
+
+When you replace a grant, the receiver stages the new files first. A failed install restores the previous files. If the process exits partway through publication, the next locked receiver command recovers the grant. Bring an unavailable delivery mount back at the original path before retrying. Revoke the active grant before changing delivery paths. A workload reading several files separately can see a replacement in progress.
+
+When you revoke, a disk error can leave files behind after the issuer has invalidated the token. The receiver reports the error. Restore filesystem access and retry cleanup.
 
 ## Receiver configuration
 

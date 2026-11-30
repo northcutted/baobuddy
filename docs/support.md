@@ -1,27 +1,23 @@
-# BaoBuddy Support
+# BaoBuddy support
 
-Need help setting up BaoBuddy with OpenBao or HashiCorp Vault, troubleshooting a connection, or reporting an issue?
+If you’re setting things up for the first time, start with [your first local grant](../examples/quickstart/README.md) or [the guide for your own server](SETUP.md). These checks help narrow down where a request stopped.
 
-## Quick Troubleshooting
+## The app opens but can’t reach my server
 
-1. **Try Demo Mode first (iOS):** Open BaoBuddy and tap **Try Demo** (on the welcome screen or in **Settings**) to verify Face ID signing, approval sheets, and revocation without needing a live OpenBao server.
-2. **Check server health & TLS pin:** In **Settings → Guided Server Setup** (iOS) or **Settings → Servers → Test Connection** (macOS), verify that your device can reach OpenBao over HTTPS and that the pinned CA PEM matches.
-3. **Check `baobuddy-receiver` on remote hosts:** Run `baobuddy-receiver doctor` on the target host to verify state directory permissions (`0750`), OpenBao reachability, and metrics/audit paths.
-4. **Verify clock skew:** Short-lived ES256 sign-in JWTs use a 30-second lifetime with tight leeway (`5s`). Ensure NTP is synchronized on your OpenBao/Vault server and client device.
+Try **Settings → Try Demo Mode** to see the approval flow offline. For a real grant, check that the device can reach your server’s HTTPS address. A phone’s `127.0.0.1` points to the phone. If your server uses a private CA, confirm that the profile contains the right PEM. On the Mac, run `bao-buddy health --profile "My Vault"` with your profile name.
 
-## Documentation
+## Touch ID or sign-in fails
 
-- [README & 5-Minute Quickstart](../README.md)
-- [Threat Model & Security Architecture](THREAT_MODEL.md)
-- [Credential Extensions Guide](EXTENSIONS.md)
-- [Enterprise & Compliance Guide](ENTERPRISE_AND_COMPLIANCE.md)
-- [Privacy Policy](privacy.md)
+An ad-hoc Mac build can open the menu bar but cannot sign grants. Use a [provisioned helper](SETUP.md#1-get-the-mac-helper). If signing succeeds but Vault rejects the login, check the registered device key, JWT mount, subject, and audience for this profile. The sign-in JWT lasts 30 seconds, so check the device and server clocks too.
 
-## Reporting Bugs & Requesting Features
+## A grant works on my Mac but fails on the remote host
 
-- **Bug reports & feature requests:** Open an issue on [GitHub Issues](https://github.com/northcutted/baobuddy/issues/new/choose).
-- **Diagnostics without secrets:** In the iOS app (**Settings → Help & About → Copy Diagnostics**) or macOS app (**Settings → About → Copy Diagnostics**), you can copy version, OS, and non-secret profile counts to attach to a bug report. Never paste raw tokens, private keys, or internal certificates into public issues.
+Check the two SSH keys separately. The destination’s public host key belongs in the BaoBuddy profile. The approving device’s public SSH delivery key belongs in the receiver account’s restricted `authorized_keys` entry. Run `baobuddy-receiver --config /etc/baobuddy/receiver.json doctor` as that account to check issuer access and filesystem permissions. [Remote setup](SETUP.md#6-deliver-a-grant-to-a-remote-host)
 
-## Reporting Security Vulnerabilities
+## Revoke reports a cleanup error
 
-Please **do not** report security vulnerabilities in public GitHub issues. Use [GitHub Private Vulnerability Reporting](https://github.com/northcutted/baobuddy/security/advisories/new) as described in [SECURITY.md](../SECURITY.md).
+Check the message for which operation failed. The issuer may already have invalidated the token. Restore access to the configured credential paths and retry cleanup. [Receiver guide](../receiver/README.md)
+
+## Ask for help
+
+For ordinary bugs, [open a GitHub issue](https://github.com/northcutted/baobuddy/issues). Include the component, OS, and the step where the result first differed from the guide. **Copy Diagnostics** can help: on iPhone it is in Help & About, and on Mac it is in **Settings → General → Support & Links**. Leave out tokens, private keys, and internal certificates. For a security issue, use the [private reporting instructions](../SECURITY.md).
