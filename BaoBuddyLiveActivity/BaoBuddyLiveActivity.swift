@@ -50,9 +50,8 @@ struct GrantLiveActivityWidget: Widget {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.subheadline)
                         }
-                        Text(timerInterval: context.state.countdown, countsDown: true)
-                            .font(.headline.monospacedDigit())
-                            .multilineTextAlignment(.trailing)
+                        CountdownText(expiresAt: context.state.expiresAt)
+                            .font(.headline)
                     }
                     .foregroundStyle(tint)
                     Text("remaining", comment: "Live Activity: shown under the countdown of time left on a grant, as in 1:59:00 remaining.")
@@ -83,8 +82,7 @@ struct GrantLiveActivityWidget: Widget {
                         if context.state.isElevated {
                             Image(systemName: "exclamationmark.triangle.fill")
                         }
-                        Text(timerInterval: context.state.countdown, countsDown: true)
-                            .monospacedDigit()
+                        CountdownText(expiresAt: context.state.expiresAt)
                     }
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(tint)
@@ -114,10 +112,9 @@ struct GrantLiveActivityWidget: Widget {
                 }
                 .foregroundStyle(tint)
             } compactTrailing: {
-                Text(timerInterval: context.state.countdown, countsDown: true)
-                    .font(.caption2.monospacedDigit())
+                CountdownText(expiresAt: context.state.expiresAt)
+                    .font(.caption2)
                     .foregroundStyle(tint)
-                    .frame(maxWidth: 48)
             } minimal: {
                 BrandGlyph()
                     .foregroundStyle(tint)
@@ -137,12 +134,44 @@ private struct BrandGlyph: View {
     }
 }
 
-private extension GrantActivityAttributes.ContentState {
+/// The time left on a grant, as wide as its longest reading and no wider.
+///
+/// A timer `Text` asks for all the width it is offered, and where that is
+/// capped it truncates ("1:59:…") rather than shrinking. So a hidden sample of
+/// the same shape sets the width, and the running timer is laid over it.
+private struct CountdownText: View {
+    let expiresAt: Date
+
+    var body: some View {
+        Text(verbatim: widestReading)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize()
+            .hidden()
+            .overlay(alignment: .trailing) {
+                Text(timerInterval: countdown, countsDown: true)
+                    .monospacedDigit()
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+    }
+
     /// Now until expiry.  Once the grant has expired the range is empty rather
     /// than inverted: an inverted range traps, crashing the widget extension.
-    var countdown: ClosedRange<Date> {
+    private var countdown: ClosedRange<Date> {
         let now = Date.now
         return min(now, expiresAt)...expiresAt
+    }
+
+    /// The timer drops its hours once less than one is left; the view is drawn
+    /// again only when the activity updates, so size for the time left now.
+    private var widestReading: String {
+        switch expiresAt.timeIntervalSinceNow {
+        case 36_000...: "00:00:00"
+        case 3_600...: "0:00:00"
+        default: "00:00"
+        }
     }
 }
 

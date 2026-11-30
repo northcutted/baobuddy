@@ -20,7 +20,7 @@ The script rewrites every asset below. Commit the outputs with the script.
 | --- | --- |
 | `BaoBuddy/AppIcon.icon` | iOS and macOS app icon (Icon Composer, Liquid Glass). Xcode renders the iOS 18 fallback; `make build-mac` compiles it for the helper. |
 | `BaoBuddy/Assets.xcassets/BaoBuddyMark` | In-app mark, template image. `BaoBuddyEmblem` puts it on a tinted tile. |
-| `…/BaoBuddyGlyph`, `BaoBuddyGlyphUnlocked` | Small sizes: tab bar, Dynamic Island, Live Activity. Template images. |
+| `…/BaoBuddyGlyph`, `BaoBuddyGlyphUnlocked` | Small sizes: tab bar, Dynamic Island, Live Activity. Template images. The Live Activity copies are PNGs, because WidgetKit draws the vector without its cut-outs. |
 | `MacHelper/MenuBarGlyph*.png` | macOS menu bar (template PNGs `@1x`/`@2x`, idle and active). |
 | `Branding/svg/` | Master vectors for README, web, slides. |
 | `Branding/png/` | Raster exports, including a 1280 × 640 GitHub social preview. |

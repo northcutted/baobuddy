@@ -8,7 +8,7 @@ below. The script rewrites:
   Branding/png/*.png                      raster exports (needs rsvg-convert)
   BaoBuddy/AppIcon.icon/                  Icon Composer (Liquid Glass) app icon
   BaoBuddy/Assets.xcassets/BaoBuddy*.imageset
-  BaoBuddyLiveActivity/Assets.xcassets/BaoBuddyGlyph*.imageset
+  BaoBuddyLiveActivity/Assets.xcassets/BaoBuddyGlyph*.imageset   (PNG, needs rsvg-convert)
   MacHelper/MenuBarGlyph*.png             macOS menu bar template images (@1x/@2x)
 
 All drawing happens on a 1024 x 1024 grid (the Icon Composer canvas). Shapes
@@ -294,6 +294,22 @@ def app_icon(path: Path) -> None:
     })
 
 
+def png_imageset(path: Path, src: Path, width_pt: int) -> None:
+    """Template image set of @2x/@3x PNGs, for renderers that drop SVG masks."""
+    if path.exists():
+        shutil.rmtree(path)
+    images = []
+    for scale in (2, 3):
+        name = f"{path.stem}@{scale}x.png"
+        rsvg(src, path / name, width_pt * scale)
+        images.append({"filename": name, "idiom": "universal", "scale": f"{scale}x"})
+    write_json(path / "Contents.json", {
+        "images": images,
+        "info": {"author": "xcode", "version": 1},
+        "properties": {"template-rendering-intent": "template"},
+    })
+
+
 def rsvg(src: Path, dst: Path, width: int, fmt: str = "png") -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["rsvg-convert", "-f", fmt, "-w", str(width), "-o", str(dst), str(src)],
@@ -329,17 +345,25 @@ def main() -> None:
     write_json(widget_assets / "Contents.json", {"info": {"author": "xcode", "version": 1}})
     # Glyphs carry a tab-bar-sized intrinsic size (24pt tall), since UIKit bars don't resize images.
     glyph_size = (round(24 * GLYPH_VIEWBOX[2] / GLYPH_VIEWBOX[3]), 24)
-    for assets in (app_assets, widget_assets):
-        for asset, unlocked in (("BaoBuddyGlyph", False), ("BaoBuddyGlyphUnlocked", True)):
-            defs, body = mono("#000000", GLYPH, unlocked)
-            imageset(assets / f"{asset}.imageset", svg_doc(glyph_vb, body, defs, glyph_size),
-                     template=True)
+    glyphs = (("BaoBuddyGlyph", False), ("BaoBuddyGlyphUnlocked", True))
+    for asset, unlocked in glyphs:
+        defs, body = mono("#000000", GLYPH, unlocked)
+        imageset(app_assets / f"{asset}.imageset", svg_doc(glyph_vb, body, defs, glyph_size),
+                 template=True)
 
     app_icon(ROOT / "BaoBuddy" / "AppIcon.icon")
 
     if shutil.which("rsvg-convert") is None:
         print("rsvg-convert not found (brew install librsvg); skipped PNG and PDF exports")
         return
+
+    # Live Activity and Dynamic Island: PNG template images. WidgetKit draws the
+    # vector glyph without its masks, which leaves a bare dome with no face,
+    # pleats or padlock gap. Sized for the largest use (28pt tall, Lock Screen).
+    widget_w = round(28 * GLYPH_VIEWBOX[2] / GLYPH_VIEWBOX[3])
+    for asset, unlocked in glyphs:
+        master = "baobuddy-glyph-unlocked.svg" if unlocked else "baobuddy-glyph.svg"
+        png_imageset(widget_assets / f"{asset}.imageset", svg_dir / master, widget_w)
 
     png = BRAND / "png"
     if png.exists():
