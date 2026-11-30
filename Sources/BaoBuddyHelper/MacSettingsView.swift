@@ -57,7 +57,7 @@ enum MacSettingsTab: String, CaseIterable, Identifiable {
     case servers = "Servers"
     case keys = "Hardware Keys"
     case activity = "Activity"
-    case help = "About"
+    case help = "General"
     var id: String { rawValue }
 
     var symbol: String {
@@ -65,7 +65,7 @@ enum MacSettingsTab: String, CaseIterable, Identifiable {
         case .servers: "server.rack"
         case .keys: "key.fill"
         case .activity: "clock.arrow.circlepath"
-        case .help: "info.circle"
+        case .help: "gearshape"
         }
     }
 }
@@ -188,38 +188,29 @@ struct MacSettingsView: View {
     private var serversTab: some View {
         Form {
             Section {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "server.rack")
-                        .font(.title3)
-                        .foregroundStyle(MacBaoTheme.brand)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("OpenBao & HashiCorp Vault servers")
-                            .font(.subheadline.weight(.medium))
-                        Text("Switch between environments anytime from the menu bar. Each server can mint grants for this Mac and optionally deliver them to a remote host over SSH.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 2)
-
                 HStack(spacing: 8) {
                     if state.areProfilesLocked {
                         statusPill("Managed by Organization (MDM)", tint: MacBaoTheme.brand, symbol: "building.2.fill")
                     } else {
-                        Button {
-                            showAddManualSheet = true
+                        // Same item names as the iOS Add Server menu.
+                        Menu {
+                            Button {
+                                showAddManualSheet = true
+                            } label: {
+                                Label("Add Server Manually…", systemImage: "slider.horizontal.3")
+                            }
+                            Button {
+                                showImportSheet = true
+                            } label: {
+                                Label("Import Profile JSON…", systemImage: "doc.badge.arrow.up")
+                            }
                         } label: {
-                            Label("Add Server…", systemImage: "plus")
+                            Label("Add Server", systemImage: "plus")
                         }
+                        .menuStyle(.button)
                         .buttonStyle(.borderedProminent)
                         .tint(MacBaoTheme.brand)
-
-                        Button {
-                            showImportSheet = true
-                        } label: {
-                            Label("Import Profile JSON…", systemImage: "doc.badge.arrow.up")
-                        }
-                        .buttonStyle(.bordered)
+                        .fixedSize()
                     }
 
                     Button {
@@ -549,7 +540,6 @@ struct MacSettingsView: View {
                         .controlSize(.small)
                 }
             }
-            inlineNote("Need remote SSH delivery too? Create an optional SSH key anytime in Hardware Keys.")
         } header: {
             Text("Quick Setup")
         }
@@ -611,22 +601,6 @@ struct MacSettingsView: View {
 
     private var keysTab: some View {
         Form {
-            Section {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "lock.shield.fill")
-                        .font(.title3)
-                        .foregroundStyle(MacBaoTheme.brand)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Passwordless keys stored in your Mac's Secure Enclave")
-                            .font(.subheadline.weight(.medium))
-                        Text("Private keys never leave this Mac. You only copy the public half to your server so it can trust your approvals.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 2)
-            }
-
             if let keyError {
                 Section {
                     HStack(spacing: 8) {
@@ -644,7 +618,10 @@ struct MacSettingsView: View {
             }
 
             jwtKeySection
-            sshKeySection
+            // Same rule as iOS: the SSH key is only relevant once one exists or a server delivers remotely.
+            if !sshPubKey.isEmpty || state.profiles.contains(where: \.hasRemoteTarget) {
+                sshKeySection
+            }
         }
         .formStyle(.grouped)
         .confirmationDialog(
@@ -828,7 +805,7 @@ struct MacSettingsView: View {
 
             inlineNote("EC P-256 hardware key • Invalidates automatically if your Mac's Touch ID fingerprints change.", symbol: "touchid")
         } header: {
-            Text("1. Approval Key (Required)")
+            Text("Hardware Approval Key")
         }
     }
 
@@ -943,10 +920,6 @@ struct MacSettingsView: View {
                 }
                 .padding(.vertical, 2)
             }
-
-            inlineNote("Lets BaoBuddy check grant status and deliver approved tokens to a remote host without touching ~/.ssh/id_ed25519.", symbol: "terminal")
-        } header: {
-            Text("2. Remote Host SSH Key (Optional)")
         }
     }
 
@@ -997,20 +970,6 @@ struct MacSettingsView: View {
     private var activityTab: some View {
         Form {
             Section {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .font(.title3)
-                        .foregroundStyle(MacBaoTheme.brand)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Local Grant Activity")
-                            .font(.subheadline.weight(.medium))
-                        Text("Recent approvals and revocations from this Mac (menu bar and CLI). Stores metadata only — never tokens or keys.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 2)
-
                 HStack(spacing: 8) {
                     Button {
                         activityEntries = GrantActivityStore().load()
@@ -1058,12 +1017,18 @@ struct MacSettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 4)
+                } footer: {
+                    activityFooter
                 }
             } else {
-                Section("Recent Events (\(activityEntries.count))") {
+                Section {
                     ForEach(activityEntries) { entry in
                         activityRow(entry)
                     }
+                } header: {
+                    Text("Recent Events (\(activityEntries.count))")
+                } footer: {
+                    activityFooter
                 }
             }
         }
@@ -1081,6 +1046,13 @@ struct MacSettingsView: View {
         } message: {
             Text("This removes the local activity log on this Mac. OpenBao / Vault server audit logs are not affected.")
         }
+    }
+
+    private var activityFooter: some View {
+        Text("Approvals and revocations from this Mac (menu bar and CLI). Stores metadata only — never tokens or keys.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func activityRow(_ entry: GrantActivityEntry) -> some View {
@@ -1143,7 +1115,7 @@ struct MacSettingsView: View {
         .padding(.vertical, 2)
     }
 
-    // MARK: - Help & About Tab
+    // MARK: - General Tab
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
@@ -1166,75 +1138,6 @@ struct MacSettingsView: View {
         let cliLink = CLILinkResolver.detect()
 
         return Form {
-            Section {
-                HStack(spacing: 14) {
-                    if let appIcon = NSApp.applicationIconImage {
-                        Image(nsImage: appIcon)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 48, height: 48)
-                    } else {
-                        keyIconBadge(symbol: "lock.shield.fill", tint: MacBaoTheme.brand)
-                    }
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 8) {
-                            Text("BaoBuddy")
-                                .font(.title3.weight(.semibold))
-                            statusPill("v\(appVersion)", tint: MacBaoTheme.brand, symbol: nil)
-                        }
-                        Text("Hardware-backed biometric grants for OpenBao & HashiCorp Vault.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                .padding(.vertical, 4)
-
-                LabeledContent("Version") {
-                    Text("\(appVersion) (build \(appBuild))")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                }
-
-                LabeledContent("macOS") {
-                    Text(ProcessInfo.processInfo.operatingSystemVersionString)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                LabeledContent("CLI") {
-                    HStack(spacing: 6) {
-                        Text(cliLink?.displayPath ?? "Not linked")
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                        if cliLink != nil {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(MacBaoTheme.active)
-                        }
-                    }
-                }
-
-                LabeledContent("Profiles") {
-                    HStack(spacing: 6) {
-                        Text("~/.config/baobuddy/profiles.json")
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: configPath)])
-                        } label: {
-                            Image(systemName: "folder")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Reveal in Finder")
-                    }
-                }
-            } header: {
-                Text("About")
-            }
-
             Section {
                 Toggle(isOn: Binding(
                     get: { launchAtLogin },
@@ -1318,52 +1221,6 @@ struct MacSettingsView: View {
             }
 
             Section {
-                if let repoURL = URL(string: "https://github.com/northcutted/baobuddy") {
-                    externalLinkRow(
-                        title: "Documentation & Source Code",
-                        subtitle: "github.com/northcutted/baobuddy",
-                        symbol: "book.closed",
-                        url: repoURL
-                    )
-                    externalLinkRow(
-                        title: "Report an Issue or Request a Feature",
-                        subtitle: "Open a GitHub issue with steps to reproduce",
-                        symbol: "ladybug",
-                        url: repoURL.appending(path: "issues/new")
-                    )
-                    externalLinkRow(
-                        title: "Releases & Changelog",
-                        subtitle: "Check for newer macOS and CLI releases",
-                        symbol: "arrow.down.circle",
-                        url: repoURL.appending(path: "releases")
-                    )
-                }
-
-                HStack(spacing: 12) {
-                    Text("Includes app version, macOS build, and key/server counts (no secrets).")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 12)
-                    Button {
-                        copyWithFeedback(diagnosticSummary(), tag: "diag")
-                    } label: {
-                        Label(
-                            copiedTag == "diag" ? "Copied" : "Copy Diagnostics",
-                            systemImage: copiedTag == "diag" ? "checkmark" : "doc.on.doc"
-                        )
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
-                    .fixedSize()
-                    .tint(copiedTag == "diag" ? MacBaoTheme.active : nil)
-                }
-                .padding(.vertical, 2)
-            } header: {
-                Text("Support & Links")
-            }
-
-            Section {
                 Text("Every approval signs a 30-second ES256 JWT in Apple's Secure Enclave after Touch ID, mints only the scoped short-lived token you approved, verifies its policies and TTL, and revokes the sign-in token immediately.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1415,6 +1272,121 @@ struct MacSettingsView: View {
                 )
             } header: {
                 Text("How BaoBuddy Works")
+            }
+
+            Section {
+                if let repoURL = URL(string: "https://github.com/northcutted/baobuddy") {
+                    externalLinkRow(
+                        title: "Documentation & Source Code",
+                        subtitle: "github.com/northcutted/baobuddy",
+                        symbol: "book.closed",
+                        url: repoURL
+                    )
+                    externalLinkRow(
+                        title: "Report an Issue or Request a Feature",
+                        subtitle: "Open a GitHub issue with steps to reproduce",
+                        symbol: "ladybug",
+                        url: repoURL.appending(path: "issues/new")
+                    )
+                    externalLinkRow(
+                        title: "Releases & Changelog",
+                        subtitle: "Check for newer macOS and CLI releases",
+                        symbol: "arrow.down.circle",
+                        url: repoURL.appending(path: "releases")
+                    )
+                }
+
+                HStack(spacing: 12) {
+                    Text("Includes app version, macOS build, and key/server counts (no secrets).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 12)
+                    Button {
+                        copyWithFeedback(diagnosticSummary(), tag: "diag")
+                    } label: {
+                        Label(
+                            copiedTag == "diag" ? "Copied" : "Copy Diagnostics",
+                            systemImage: copiedTag == "diag" ? "checkmark" : "doc.on.doc"
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+                    .fixedSize()
+                    .tint(copiedTag == "diag" ? MacBaoTheme.active : nil)
+                }
+                .padding(.vertical, 2)
+            } header: {
+                Text("Support & Links")
+            }
+
+            Section {
+                HStack(spacing: 14) {
+                    if let appIcon = NSApp.applicationIconImage {
+                        Image(nsImage: appIcon)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 48, height: 48)
+                    } else {
+                        keyIconBadge(symbol: "lock.shield.fill", tint: MacBaoTheme.brand)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text("BaoBuddy")
+                                .font(.title3.weight(.semibold))
+                            statusPill("v\(appVersion)", tint: MacBaoTheme.brand, symbol: nil)
+                        }
+                        Text("Hardware-backed biometric grants for OpenBao & HashiCorp Vault.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(.vertical, 4)
+
+                LabeledContent("Version") {
+                    Text("\(appVersion) (build \(appBuild))")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+
+                LabeledContent("macOS") {
+                    Text(ProcessInfo.processInfo.operatingSystemVersionString)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                LabeledContent("CLI") {
+                    HStack(spacing: 6) {
+                        Text(cliLink?.displayPath ?? "Not linked")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                        if cliLink != nil {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(MacBaoTheme.active)
+                        }
+                    }
+                }
+
+                LabeledContent("Profiles") {
+                    HStack(spacing: 6) {
+                        Text("~/.config/baobuddy/profiles.json")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                        Button {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: configPath)])
+                        } label: {
+                            Image(systemName: "folder")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Reveal in Finder")
+                    }
+                }
+            } header: {
+                Text("About")
             }
         }
         .formStyle(.grouped)
@@ -1577,17 +1549,7 @@ struct MacSettingsView: View {
     private func testServerConnection(_ profile: BaoProfile) async {
         testingServerIDs.insert(profile.id)
         defer { testingServerIDs.remove(profile.id) }
-        do {
-            let health = try await OpenBaoClient(profile: profile).checkHealth()
-            if health.sealed {
-                serverHealth[profile.id] = (false, "Reachable over TLS, but sealed.")
-            } else {
-                let ver = health.version.isEmpty ? "" : " v\(health.version)"
-                serverHealth[profile.id] = (true, "Connected — OpenBao\(ver) (unsealed).")
-            }
-        } catch {
-            serverHealth[profile.id] = (false, error.localizedDescription)
-        }
+        serverHealth[profile.id] = await MenuBarState.connectionHealthResult(for: profile)
     }
 
     private func copy(_ text: String) {
@@ -1783,6 +1745,8 @@ struct MacEditProfileSheet: View {
     @State private var showExtensions: Bool = false
     @State private var showAuditPolicy: Bool = false
     @State private var showAdvancedJWT: Bool = false
+    /// Hides the rarely used fields; hidden fields keep their values and are still saved.
+    @State private var showAdvancedOptions: Bool
     @State private var isTesting: Bool = false
     @State private var testStatus: (ok: Bool, message: String)?
     @State private var errorText: String?
@@ -1827,6 +1791,16 @@ struct MacEditProfileSheet: View {
         self._writePolicy = State(initialValue: existing?.openbao.policies.write ?? "write")
         self._customPolicies = State(initialValue: existing?.openbao.grantPolicies ?? [])
 
+        // Open for servers that already use an advanced field so nothing configured is hidden.
+        let usesAdvanced = existing.map {
+            !$0.openbao.namespace.isEmpty
+                || !$0.openbao.mtlsClientIdentity.isEmpty
+                || !$0.openbao.extensions.isEmpty
+                || !$0.openbao.auditPolicy.isEmpty
+                || !$0.openbao.telemetry.otlpEndpoint.isEmpty
+        } ?? false
+        self._showAdvancedOptions = State(initialValue: usesAdvanced)
+
         let configuredRemotes = existing?.configuredRemoteTargets ?? []
         self._enableRemote = State(initialValue: !configuredRemotes.isEmpty)
         self._remoteTargets = State(initialValue: configuredRemotes)
@@ -1852,18 +1826,21 @@ struct MacEditProfileSheet: View {
 
                 connectionSection
                 policiesSection
-                remoteDeliverySection
                 tlsPinningSection
-                extensionsSection
-                auditGovernanceSection
-                advancedJWTSection
+                remoteDeliverySection
+                advancedOptionsSection
+                if showAdvancedOptions {
+                    extensionsSection
+                    auditGovernanceSection
+                    advancedJWTSection
+                }
             }
             .formStyle(.grouped)
 
             Divider()
             sheetFooter
         }
-        .frame(minWidth: 680, idealWidth: 740, minHeight: 660, idealHeight: 740)
+        .frame(minWidth: 680, idealWidth: 740, minHeight: 560, idealHeight: 580)
     }
 
     private func sectionHint(_ text: String) -> some View {
@@ -1872,7 +1849,7 @@ struct MacEditProfileSheet: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(width: 16, alignment: .center)
-            Text(text)
+            Text(.init(text))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1908,16 +1885,21 @@ struct MacEditProfileSheet: View {
         Section {
             TextField("Display Name", text: $name, prompt: Text("Production or Staging"))
             TextField("Server URL", text: $address, prompt: Text(verbatim: "https://openbao.example.com:8200"))
-            TextField("Namespace", text: $namespace, prompt: Text("Optional (e.g. admin/prod)"))
+            if showAdvancedOptions {
+                TextField("Namespace", text: $namespace, prompt: Text("Optional (e.g. admin/prod)"))
+            }
             TextField("Username", text: $jwtSubject, prompt: Text("alice"))
             Stepper(
                 "Max Grant Length: \(maxHours) \(maxHours == 1 ? "hour" : "hours")",
                 value: $maxHours,
                 in: 1...24
             )
-            sectionHint("Leave Namespace empty for root. Username must match the JWT subject (`sub`) on your server.")
+            sectionHint(
+                (showAdvancedOptions ? "Leave Namespace empty for root. " : "")
+                    + "Username must match the JWT subject (`sub`) on your server."
+            )
         } header: {
-            Text("1. Connection")
+            Text("Server")
         }
     }
 
@@ -1982,10 +1964,8 @@ struct MacEditProfileSheet: View {
                 TextField("Read Policy", text: $readPolicy, prompt: Text("app-read"))
                 TextField("Write Policy", text: $writePolicy, prompt: Text("app-write"))
             }
-
-            sectionHint("Policies appear as checkboxes when approving grants. Mark sensitive policies as Elevated to highlight them in orange.")
         } header: {
-            Text("2. Grant Policies")
+            Text("Policies")
         }
     }
 
@@ -2036,10 +2016,8 @@ struct MacEditProfileSheet: View {
                     .disabled(newTargetHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-
-            sectionHint("Leave off if you only mint tokens for this Mac. You can attach multiple VMs, bastions, or CI runners to one server.")
         } header: {
-            Text("3. Remote Host SSH Delivery (Optional)")
+            Text("Remote SSH Target (Optional)")
         }
     }
 
@@ -2103,14 +2081,32 @@ struct MacEditProfileSheet: View {
                     .padding(.top, 4)
             }
 
-            TextField(
-                "mTLS Client Certificate",
-                text: $mtlsClientIdentity,
-                prompt: Text("Optional Keychain CN or SHA-256")
+            if showAdvancedOptions {
+                TextField(
+                    "mTLS Client Certificate",
+                    text: $mtlsClientIdentity,
+                    prompt: Text("Optional Keychain CN or SHA-256")
+                )
+            }
+            sectionHint(
+                showAdvancedOptions
+                    ? "Pin a self-signed cert/private CA, and optionally name a client certificate in your Apple Keychain for mutual TLS."
+                    : "Pin a self-signed cert or private CA."
             )
-            sectionHint("Pin a self-signed cert/private CA, and optionally name a client certificate in your Apple Keychain for mutual TLS.")
         } header: {
-            Text("4. TLS & mTLS (Optional)")
+            Text("Custom TLS Certificate / mTLS (Optional)")
+        }
+    }
+
+    private var advancedOptionsSection: some View {
+        Section {
+            Toggle("Advanced Options", isOn: $showAdvancedOptions)
+                .tint(MacBaoTheme.brand)
+        } footer: {
+            Text("Namespace, mTLS client certificate, credential extensions, audit policy and JWT roles.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -2234,15 +2230,13 @@ struct MacEditProfileSheet: View {
 
                 sectionHint("Invoke any OpenBao / Vault secrets engine (AWS STS, Kubernetes, Database, PKI, GitHub) after Touch ID. See docs/EXTENSIONS.md.")
             } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Credential Extensions (Dynamic Secrets)")
-                    Text(summaryText)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+                // The section header already names this; the row only carries the summary.
+                Text(summaryText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         } header: {
-            Text("Extensions (Optional)")
+            Text("Credential Extensions (Optional)")
         }
     }
 
@@ -2300,19 +2294,16 @@ struct MacEditProfileSheet: View {
                 }
                 sectionHint("Enforce audit reasons or change-ticket IDs (e.g., ServiceNow or Jira) before Touch ID approval.")
             } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Audit & Change-Ticket Policy")
-                    Text(
-                        requireReason
-                            ? "Reason required on all grants"
-                            : (requireReasonForElevated ? "Reason required on elevated grants" : "Optional — no ticket policy enforced")
-                    )
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                }
+                Text(
+                    requireReason
+                        ? "Reason required on all grants"
+                        : (requireReasonForElevated ? "Reason required on elevated grants" : "Optional — no ticket policy enforced")
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         } header: {
-            Text("Governance (Optional)")
+            Text("Audit & Change-Ticket Policy (Optional)")
         }
     }
 
@@ -2326,15 +2317,12 @@ struct MacEditProfileSheet: View {
                 TextField("Local Token Role", text: $localTokenRole, prompt: Text("grant"))
                 sectionHint("Defaults match `bao-buddy server-setup`. Only change these if your server uses custom mount or role names.")
             } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("JWT Auth & Token Roles")
-                    Text("mount: \(jwtMount) • role: \(jwtRole) • token: \(localTokenRole)")
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
-                }
+                Text("mount: \(jwtMount) • role: \(jwtRole) • token: \(localTokenRole)")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
             }
         } header: {
-            Text("Advanced Settings")
+            Text("JWT Auth & Token Roles")
         }
     }
 

@@ -114,6 +114,7 @@ final class MenuBarState {
     var isRefreshing: Bool = false
     var isMutating: Bool = false
     var bannerMessage: String?
+    var isTestingConnection = false
     var errorMessage: String?
     var pendingWarning: PendingRemoteTaskWarning?
     var pendingDeepLink: PendingMacApproval?
@@ -845,6 +846,36 @@ final class MenuBarState {
         }
     }
 
+    /// The health check behind both the Settings window's "Test Connection" button and the popover's
+    /// server menu, so the two always word the result the same way.
+    nonisolated static func connectionHealthResult(for profile: BaoProfile) async -> (ok: Bool, message: String) {
+        do {
+            let health = try await OpenBaoClient(profile: profile).checkHealth()
+            if health.sealed {
+                return (false, "Reachable over TLS, but sealed.")
+            }
+            let ver = health.version.isEmpty ? "" : " v\(health.version)"
+            return (true, "Connected — OpenBao\(ver) (unsealed).")
+        } catch {
+            return (false, error.localizedDescription)
+        }
+    }
+
+    /// Runs the health check for the active server and reports it in the popover's status banner.
+    func testActiveConnection() async {
+        guard let profile, !isTestingConnection else { return }
+        isTestingConnection = true
+        defer { isTestingConnection = false }
+        bannerMessage = nil
+        errorMessage = nil
+        let result = await Self.connectionHealthResult(for: profile)
+        if result.ok {
+            bannerMessage = result.message
+        } else {
+            errorMessage = result.message
+        }
+    }
+
     nonisolated static func formatTTL(_ seconds: Int) -> String {
         let hrs = seconds / 3600
         let mins = (seconds % 3600) / 60
@@ -881,10 +912,7 @@ struct MenuBarPopoverView: View {
                     }
 
                     if let profile = state.profile {
-                        macGrantCard(profile: profile)
-                        if profile.hasRemoteTarget {
-                            remoteGrantCard(profile: profile)
-                        }
+                        statusCard(profile: profile)
                         if let warning = state.pendingWarning {
                             runningTasksWarningCard(warning: warning)
                         }
@@ -927,23 +955,20 @@ struct MenuBarPopoverView: View {
                             }
                         }
                     }
-                    if !state.profiles.isEmpty {
+                    if state.profile != nil {
                         Divider()
-                    }
-                    Button {
-                        onOpenSettings(.servers)
-                    } label: {
-                        Label("Manage Servers & Targets…", systemImage: "server.rack")
-                    }
-                    Button {
-                        onOpenSettings(.keys)
-                    } label: {
-                        Label("Hardware Keys…", systemImage: "key")
-                    }
-                    Button {
-                        onOpenSettings(.help)
-                    } label: {
-                        Label("Help & About…", systemImage: "info.circle")
+                        Button {
+                            Task { await state.testActiveConnection() }
+                        } label: {
+                            Label("Test OpenBao Connection", systemImage: "network")
+                        }
+                        .disabled(state.isTestingConnection)
+                    } else {
+                        Button {
+                            onOpenSettings(.servers)
+                        } label: {
+                            Label("Add Server…", systemImage: "plus.circle")
+                        }
                     }
                 } label: {
                     Text(state.profile?.displayName ?? "Not Configured")
@@ -961,12 +986,12 @@ struct MenuBarPopoverView: View {
 
             HStack(spacing: 4) {
                 headerIconButton(
-                    symbol: "info.circle",
-                    help: "Help & About",
+                    symbol: "clock.arrow.circlepath",
+                    help: "Recent Activity",
                     isSpinning: false,
                     disabled: false
                 ) {
-                    onOpenSettings(.help)
+                    onOpenSettings(.activity)
                 }
 
                 headerIconButton(
@@ -1063,12 +1088,26 @@ struct MenuBarPopoverView: View {
 
     // MARK: - Status Cards (Unified Grammar)
 
-    private func macGrantCard(profile: BaoProfile) -> some View {
+    /// One card like the iOS Grants screen: this Mac, then the remote target when the profile has one.
+    private func statusCard(profile: BaoProfile) -> some View {
+        cardContainer {
+            macGrantRows(profile: profile)
+            if profile.hasRemoteTarget {
+                Divider()
+                remoteGrantRows(profile: profile)
+            }
+        }
+    }
+
+    private func macGrantRows(profile: BaoProfile) -> some View {
         let active = state.isMacActive
         let unknownReason = state.localGrantStatus.unknownReason
-        let ttlText = state.macGrantInfo.flatMap { $0.ttlSeconds > 0 ? MenuBarState.formatTTL($0.ttlSeconds) : nil }
+        // Same "Active · 1h 59m left" wording and formatter as the iOS remote status rows.
+        let ttlText = state.macGrantInfo.flatMap {
+            $0.ttlSeconds > 0 ? RemoteStatusSummary.localizedTimeLeft(seconds: $0.ttlSeconds) : nil
+        }
 
-        return cardContainer {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 9) {
                 brandGlyphView(unlocked: active)
                     .foregroundStyle(active ? MacBaoTheme.active : (unknownReason != nil ? MacBaoTheme.elevated : .secondary))
@@ -1076,7 +1115,7 @@ struct MenuBarPopoverView: View {
                     Text("This Mac")
                         .font(.subheadline.weight(.semibold))
                     if let ttlText {
-                        Text("Active • \(ttlText) left")
+                        Text("Active · \(ttlText)")
                             .font(.caption)
                             .foregroundStyle(MacBaoTheme.active)
                     } else if unknownReason != nil {
@@ -1137,9 +1176,9 @@ struct MenuBarPopoverView: View {
         }
     }
 
-    private func remoteGrantCard(profile: BaoProfile) -> some View {
+    private func remoteGrantRows(profile: BaoProfile) -> some View {
         let active = state.isRemoteActive
-        return cardContainer {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 9) {
                 brandGlyphView(unlocked: active)
                     .foregroundStyle(active ? MacBaoTheme.active : (state.hasRecordedRemoteAccessor ? MacBaoTheme.elevated : .secondary))
@@ -1311,6 +1350,7 @@ struct MenuBarPopoverView: View {
                                         }
                                     }
                                 }
+                                .help(policy.description.isEmpty ? policy.name : "\(policy.name) — \(policy.description)")
                             }
                         }
                     } else {
