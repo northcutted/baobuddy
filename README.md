@@ -8,11 +8,22 @@ You can use the token yourself, save it in your Mac’s Keychain, or send it to 
 
 - **Curious what an approval looks like?** [Try the iPhone demo](docs/DEMO.md). The simulator works, and the demo runs offline.
 - **Have a Mac with Touch ID and a provisioned helper?** [Make your first local grant](examples/quickstart/README.md) against a disposable OpenBao server. You’ll approve one hour of read access and revoke it.
-- **Ready to use your own server?** [Set up BaoBuddy from end to end](docs/SETUP.md). Start with one policy and one device. Add a phone or a remote workload when you need one. There’s also an [iPhone-only approval path](docs/SETUP.md#use-an-iphone-as-your-only-approval-device).
+- **Ready to use your own server?** [Set up BaoBuddy](docs/SETUP.md): [prepare the server](docs/SERVER.md), then set up the [iPhone app](docs/IPHONE.md), the [Mac app](docs/MAC.md), or [both](docs/BOTH.md).
+- **Sending grants to another machine?** [Set up a remote host](receiver/README.md).
 
 <img src="app-store/screenshots-raw/en-US/iPhone%2018%20Pro%20Max-02_Approve.png" width="245" alt="An iPhone demo approval showing the destination, database policies, reason, and approval button">
 
 The approval above is for the demo build runner. On a real grant, check the destination and policy names before you approve.
+
+## Which parts do I need?
+
+The iPhone app and the Mac app are independent. You need at least one. Either one depends on a [one-time setup of your server](docs/SERVER.md). Add the receiver only to send a grant to another machine.
+
+| Part | What it is | When you need it | Where it runs |
+| --- | --- | --- | --- |
+| [iPhone app](docs/IPHONE.md) | The app that approves grants with Face ID | To approve grants on your phone | Your iPhone |
+| [Mac app](docs/MAC.md) (Mac helper) | A menu bar app and the `bao-buddy` CLI | To approve grants on your Mac, use them in local scripts, or connect an AI agent | Your Mac |
+| [Receiver](receiver/README.md) | A small Go program that takes delivery of a grant, started by the host’s SSH service | Only to send a grant to another machine | The remote host |
 
 ## Where the token goes
 
@@ -26,8 +37,8 @@ A script with access to a bearer token can use it until it expires or you revoke
 
 ## Look something up
 
-- [Server configuration, profile JSON, and CLI commands](docs/REFERENCE.md)
-- [Receiver installation and workload file permissions](receiver/README.md)
+- [Profile JSON, CLI commands, deep links, and the SSH protocol](docs/REFERENCE.md)
+- [Workload file permissions on a remote host](receiver/README.md#share-credentials-with-a-workload)
 - [Add database credentials or other secret engines to a grant](docs/EXTENSIONS.md)
 - [Agent requests and example prompts](examples/agent-prompts/README.md)
 - [Troubleshooting](docs/support.md) · [Privacy](docs/privacy.md) · [Report a security issue](SECURITY.md)

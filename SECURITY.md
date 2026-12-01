@@ -1,5 +1,7 @@
 # Security policy
 
+This page is for anyone who has found a security problem in BaoBuddy. It explains how to report it and what is in scope.
+
 ## Reporting a vulnerability
 
 Please report vulnerabilities privately through GitHub's
@@ -12,7 +14,7 @@ are credited in the advisory unless they ask not to be.
 
 ## Scope
 
-In scope: the iOS app, the macOS helper (`bao-buddy`, including its MCP server), the Live Activity
+In scope: the iOS app, the Mac helper (`bao-buddy`, including its MCP server), the Live Activity
 extension, `baobuddy-receiver`, the profile format, the release workflows, and the server
 configuration that `bao-buddy server-setup` and the OpenTofu module write.
 

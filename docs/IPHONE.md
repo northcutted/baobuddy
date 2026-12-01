@@ -1,0 +1,107 @@
+# Set up the iPhone app
+
+**Applies to:** iPhone app
+
+This page takes you from installing the app to approving and revoking a real grant, with no Mac helper involved. You need an iPhone with iOS 18 or later that can reach your server’s HTTPS address, a Mac with Xcode to install the app, and an OpenBao or Vault server you can administer.
+
+If you also have the Mac app, [the easy option](#if-you-also-have-a-mac) replaces steps 2 to 4.
+
+## 1. Install the app
+
+For real grants, you need a signed build from Xcode on a physical device. The simulator is for the [offline demo](DEMO.md).
+
+1. Download or clone the BaoBuddy repository.
+2. Open `BaoBuddy.xcodeproj` with the Xcode version named in [the project configuration](../.github/ios-release.json).
+3. Select the **BaoBuddy** scheme and your device.
+4. Configure signing for the app and its extension, then run (**⌘R**).
+
+## 2. Prepare your server
+
+On any machine with the `bao` or `vault` CLI, do steps 1 and 2 of [the by-hand server setup](SERVER.md#by-hand-with-the-bao-or-vault-cli): create the granter policy and the token role. You’ll finish the server setup after the phone has created its key.
+
+## 3. Add your server
+
+In the app, open **Settings → Add Server → Add Server Manually…**. Fill in these fields. The values match the server examples.
+
+| Field | What to enter |
+| --- | --- |
+| **Display Name** | A name for the server, such as `My Vault` |
+| **Address** | The server’s HTTPS address |
+| **Max Grant TTL** | No more than the token role’s maximum. The form starts at 12h; the example role allows 1h. |
+| **Auth Mount** | `jwt-alice`. Replace the default, `jwt-user`. |
+| **JWT Role** | `granter`, the default |
+| **Bound Subject (sub)** | `alice` |
+| **Policies** | Keep **Custom Policies**. Enter the exact policy name, `app-read`, and tap **Add Policy**. You can also set a display label, a description, **Elevated**, and **Selected by default**. |
+| **Custom TLS Certificate / mTLS** | Paste a CA or server certificate PEM to pin TLS. Leave it empty to use the system certificate store. |
+
+Leave **Deliver Grants Over SSH** off. The grant’s token then stays on the phone.
+
+Turn on **Advanced Options** only if you need one of these:
+
+- **Namespace**, if your server uses namespaces.
+- **Bound Issuer (iss)**, which defaults to `bao-granter`.
+- **Bound Audience (aud)**. Leave it empty and the app derives it from the address, namespace, mount, and TLS settings.
+- **Token Role**. Leave it empty to use `grant-` followed by the mount name without `jwt-`, which is `grant-alice` here. Enter it if your role has another name.
+- An mTLS client certificate, audit rules, or [credential extensions](EXTENSIONS.md).
+
+Tap **Save**. To change the server later, tap the info button next to it in **Settings**.
+
+## 4. Create the approval key and register it
+
+1. With the server selected, open **Settings → Hardware Approval Key**.
+2. Tap **Create Secure Enclave Key**, then **Copy P-256 Public Key PEM**.
+3. Move the public key to the machine with the server CLI and save it as `device.pem`.
+4. Do [step 4 of the by-hand server setup](SERVER.md#4-create-the-jwt-mount-and-register-the-key). **OpenBao JWT Auth Snippet**, in the same section of Settings, shows these commands with your server’s mount, subject, and exact audience. It leaves out `token_bound_cidrs`.
+
+The private key stays on the phone. Each server has its own approval key.
+
+To check that the phone can reach the server, open the **Server** menu at the top right of the **Grants** tab and tap **Test OpenBao Connection**.
+
+## 5. Approve a first grant, then revoke it
+
+1. On **Grants**, choose **1h** and select your policy.
+2. Add a reason if you want one, then tap **Review & Approve**.
+3. On the **Approve Grant** sheet, check the target and the policy names. The target is **Direct Token**.
+4. Tap the approval button, such as **Approve with Face ID**, and authenticate.
+5. The app shows the **Minted Token**. You can **Reveal** it or **Copy Token**; the copy leaves the clipboard after 2 minutes.
+6. Tap **Revoke Token** to end the grant.
+
+A server without a remote host always gives you a Direct Token. A server with a remote host sends its grants there, and the Grants tab has no target picker for it. (The demo has one.) To keep both choices, add two servers: one with **Deliver Grants Over SSH** off, and one with it on.
+
+<img src="../app-store/screenshots-raw/en-US/iPhone%2018%20Pro%20Max-04_DirectToken.png" width="245" alt="Direct Token screen in Demo Mode with an on-device token and its revoke button">
+
+The **Activity** button at the top left of the **Grants** tab lists grants approved or revoked on this iPhone.
+
+### What the Live Activity shows
+
+If Live Activities are allowed for the app, an approved grant starts one, which also appears in the Dynamic Island. It shows the server, the target, the granted scope, your reason if you gave one, and a countdown of the time left. An elevated grant is orange with a warning triangle. On a locked iPhone, the server, scope, and reason are hidden, and the countdown stays visible. Revoking the grant in the app ends the Live Activity.
+
+## If you also have a Mac
+
+This is the easy option. The Mac does the server setup, hands the profile to the phone as a QR code, and registers the phone’s key. It replaces steps 2 to 4. The Mac doesn’t need its own approval key, so an ad-hoc build is enough.
+
+1. On the Mac, get the CLI and [set the server details](SERVER.md#set-the-server-details). Use a new mount for this person.
+2. Print a profile QR code.
+
+   ```bash
+   "$helper" export-profile --name "My Vault" --mount "$mount" --subject "$subject" \
+     --policies "$policy" --max-hours 1 --qr
+   ```
+
+3. On the phone, open **Settings → Add Server → Scan Pairing QR Code…** and scan it. Check the server address, then tap **Import**.
+4. Create the approval key and copy its public key, as in steps 1 and 2 of [Create the approval key](#4-create-the-approval-key-and-register-it). Move it to the Mac as `iphone-public.pem`.
+5. In the same Bash shell, run the setup with the phone’s key. This is the `--pubkey-file` command from [Run the setup](SERVER.md#run-the-setup).
+
+   ```bash
+   read -rs -p "Server admin token: " setup_token; echo
+   printf '%s\n' "$setup_token" | "$helper" server-setup --token-stdin \
+     --mount "$mount" --subject "$subject" --policies "$policy" --max-hours 1 \
+     --pubkey-file iphone-public.pem
+   unset setup_token
+   ```
+
+   If the mount is already set up for you, [add the phone’s key to it](SERVER.md#register-another-device-later) instead.
+
+6. Continue with [your first grant](#5-approve-a-first-grant-then-revoke-it).
+
+**Next:** To send grants from the phone to another machine, [set up a remote host](../receiver/README.md) (optional). If you use the Mac app too, see [Use the iPhone and Mac apps together](BOTH.md).

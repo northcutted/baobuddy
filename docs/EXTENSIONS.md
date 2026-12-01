@@ -1,15 +1,19 @@
 # Credential Extensions
 
+**Applies to:** iPhone app, Mac app, Receiver, Server
+
 Credential Extensions let a team describe OpenBao or HashiCorp Vault **dynamic secrets engines**
 (AWS STS, Kubernetes, database, PKI, GitHub tokens) declaratively, instead of BaoBuddy hard-coding
 each provider. When you select an extension for a grant, BaoBuddy mints its credential with the
-grant and delivers it next to the grant token.
+grant and delivers it next to the grant token. This page is for people who edit server profiles or
+write the OpenBao or Vault policies behind them. For the rest of the profile format, see
+[Profile JSON](REFERENCE.md#profile-json).
 
 ## How a grant uses extensions
 
 1. **You select it.** Enabled extensions appear as toggles in the iOS app and the Mac menu bar,
    as `--ext ID1,ID2` on `bao-buddy grant`, as `EXT=ID1,ID2` in `baobuddy://grant` links, and as
-   `extensions` in the MCP `baobuddy_request_grant` tool. Only the profile's enabled extensions
+   `extensions` in the [MCP](../examples/agent-prompts/README.md) `baobuddy_request_grant` tool. Only the profile's enabled extensions
    can be named.
 2. **You approve it.** The approval sheet, the biometric prompt, and the JWT `scope` claim list
    each extension with its endpoint, for example
@@ -25,7 +29,7 @@ grant and delivers it next to the grant token.
 
 | Grant target | Where artifacts go |
 | --- | --- |
-| Remote (`--on remote`) | `baobuddy-receiver` writes them to `<state_dir>/artifacts/<deliver_as>` (the v2 install envelope). Granter hosts that only accept the original three-line format still work for grants without extensions. |
+| Remote (`--on remote`) | `baobuddy-receiver` writes them to `<state_dir>/artifacts/<deliver_as>` (the v2 install envelope). Remote hosts that only accept the original three-line format still work for grants without extensions. |
 | This Mac (`--on local`) | The login keychain, service `openbao-grant-artifact.<binding>` (scoped per server trust domain; `bao-buddy status` prints the exact service name), account `<deliver_as>`. Read one inside the command that needs it: `security find-generic-password -s openbao-grant-artifact.<binding> -a db-creds.json -w`. `bao-buddy status` lists them; revoking the local grant deletes them. |
 | Direct token (iOS app) | Shown under the minted token with Reveal and Copy (2-minute, this-device-only clipboard). |
 | `bao-buddy grant --on direct` | Not supported: use `--on local`, so credentials don't land in a terminal or an agent's transcript. |
@@ -36,7 +40,8 @@ and delivers nothing. A `403` names the extension and the path the grant's polic
 **Limits.** Some engines issue credentials that OpenBao can't revoke: AWS STS sessions, and PKI
 certificates without `generate_lease`. Those stay valid until their own TTL, so set `request_body`
 `ttl` no longer than the grants you approve. The receiver and the Keychain hold copies until the
-grant is revoked or (on the receiver) the artifact expires.
+grant is revoked or (on the receiver) the artifact expires. See also the
+[threat model](THREAT_MODEL.md#credential-extensions).
 
 ---
 
@@ -127,7 +132,7 @@ extension_policies = {
 
 ## 4. Receiving Extension Artifacts on Remote Hosts (`baobuddy-receiver`)
 
-`baobuddy-receiver` supports both the legacy 3-line `v1` stdin format and the `v2` JSON envelope:
+[`baobuddy-receiver`](../receiver/README.md) supports both the legacy 3-line `v1` stdin format and the `v2` JSON envelope:
 
 ```json
 {
@@ -147,3 +152,5 @@ extension_policies = {
 - Artifacts are staged in a new directory and swapped in under a lock, so one grant's files never mix with another's.
 - `cleanup` (and `status`) delete each artifact after its `expires_at`, and every artifact once the grant's token is gone.
 - `revoke` revokes the grant at OpenBao, which revokes the leases its extensions created, and deletes the local copies. Credentials without a lease (STS sessions, unleased PKI certificates) stay valid until their own TTL.
+
+**Next:** Look up commands and the profile format in the [configuration reference](REFERENCE.md).

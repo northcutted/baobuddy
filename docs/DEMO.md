@@ -1,6 +1,8 @@
 # Try a grant without a server
 
-The iOS demo gives you a pretend OpenBao server and build runner. You can approve a request, see its time limit, and revoke it without entering an address or connecting to a host.
+**Applies to:** iPhone app
+
+The iOS demo gives you a pretend OpenBao server and build runner. You can approve a request, see its time limit, and revoke it without entering an address or connecting to a host. This page is for anyone who wants to see how BaoBuddy works before setting up a server.
 
 ## Open the demo
 
@@ -20,4 +22,6 @@ The iOS demo gives you a pretend OpenBao server and build runner. You can approv
 
 In the recording, the operator requests the `db-readonly` policy and keeps the direct token in a shell variable. The database read returns `app_ro`. The read outside that policy returns `403`. After revocation, the server rejects the token itself. The separate Touch ID dialog is outside the terminal recording.
 
-[Play the MP4 with playback controls](media/cli-demo.mp4) · [Try a local grant on your Mac](../examples/quickstart/README.md)
+[Play the MP4 with playback controls](media/cli-demo.mp4)
+
+**Next:** [Set up BaoBuddy](SETUP.md) with your own server. With the Mac app, you can first [make a local grant](../examples/quickstart/README.md) against a disposable server.
