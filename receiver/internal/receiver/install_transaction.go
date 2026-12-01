@@ -191,6 +191,9 @@ func canonicalDirectory(path string) (string, error) {
 }
 
 func (r *Receiver) checkGrantPaths() error {
+	if r.externalStore() {
+		return nil // there are no grant files to overlap
+	}
 	if r.Cfg.TokenPath == filepath.Join(r.Cfg.StateDir, "token") && r.Cfg.SSHCertPath == filepath.Join(r.Cfg.StateDir, "ssh-cert.pub") && r.Cfg.PushTokenPath == filepath.Join(r.Cfg.StateDir, "push-token") {
 		return nil
 	}
