@@ -47,6 +47,7 @@ NAV = {
     "Guides": {
         "Local walkthrough (Mac)": "examples/quickstart/README.md",
         "Credential extensions": "docs/EXTENSIONS.md",
+        "Scoped grants": "docs/SCOPES.md",
         "Agents and MCP (Mac)": "examples/agent-prompts/README.md",
     },
     "Reference": {

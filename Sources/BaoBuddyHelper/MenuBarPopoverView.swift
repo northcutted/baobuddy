@@ -1654,7 +1654,7 @@ struct MenuBarPopoverView: View {
                     if !place.isEmpty {
                         Text(verbatim: place)
                             .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 6)

@@ -370,7 +370,7 @@ extension BaoProfile {
                 if entry.path.isEmpty { entry.path = displayPath }
                 merged.openbao.grantPolicies[index] = entry
             } else {
-                let parent = item.path.contains("/") ? String(item.path[..<item.path.lastIndex(of: "/")!]) : mount
+                let parent = item.path.lastIndex(of: "/").map { String(item.path[..<$0]) } ?? mount
                 merged.openbao.grantPolicies.append(BaoBuddyPolicy(
                     name: item.readPolicy,
                     label: item.path.split(separator: "/").last.map(String.init) ?? item.path,

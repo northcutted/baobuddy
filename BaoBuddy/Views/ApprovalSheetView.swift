@@ -33,7 +33,7 @@ struct ApprovalSheetView: View {
                     if let place = policyPlace(detail) {
                         Text(place)
                             .baoCaption2Font()
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 6)

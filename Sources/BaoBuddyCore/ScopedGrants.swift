@@ -76,8 +76,8 @@ public enum ScopedGrantRules {
         reservedPolicyNames.contains(name.lowercased())
     }
 
-    /// A grant policy pattern: identifier characters plus `*`, at most one kind of wildcard,
-    /// and at least three literal characters before the first `*` (so `*` and `ab*` are refused).
+    /// A grant policy pattern: identifier characters plus `*` (the only wildcard), and at least
+    /// three literal characters before the first `*` (so `*` and `ab*` are refused).
     public static func isValidPolicyPattern(_ pattern: String) -> Bool {
         guard !pattern.isEmpty else { return false }
         let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-@:*")
@@ -115,12 +115,11 @@ public enum ScopedGrantRules {
         return pi == p.count
     }
 
-    /// Why `command` can't be a fixed SSH command, or nil when it can. A command is trimmed,
-    /// 1 to 256 bytes of printable ASCII (0x20 to 0x7E), and never contains `WHY=` in any case
-    /// (the request parser would cut it there).
+    /// Why `command` can't be a fixed SSH command, or nil when it can. A command is 1 to 256 bytes
+    /// of printable ASCII (0x20 to 0x7E) and never contains `WHY=` in any letter case, because
+    /// the request parser would cut it there. Callers trim it first.
     public static func commandProblem(_ command: String) -> CommandProblem? {
         guard !command.isEmpty else { return .empty }
-        guard command == command.trimmingCharacters(in: .whitespacesAndNewlines) else { return .notTrimmed }
         guard command.utf8.count <= maxCommandBytes else { return .tooLong }
         guard command.utf8.allSatisfy({ $0 >= 0x20 && $0 <= 0x7E }) else { return .notPrintableASCII }
         guard command.range(of: "why=", options: .caseInsensitive) == nil else { return .containsWhy }
@@ -129,7 +128,6 @@ public enum ScopedGrantRules {
 
     public enum CommandProblem: Equatable, Sendable {
         case empty
-        case notTrimmed
         case tooLong
         case notPrintableASCII
         case containsWhy
@@ -138,14 +136,12 @@ public enum ScopedGrantRules {
             switch self {
             case .empty:
                 return String(localized: "is empty", table: "BaoBuddyCore", comment: "Reason a fixed SSH command is refused, after the word 'Command'.")
-            case .notTrimmed:
-                return String(localized: "starts or ends with a space", table: "BaoBuddyCore", comment: "Reason a fixed SSH command is refused, after the word 'Command'.")
             case .tooLong:
                 return String(localized: "is longer than 256 bytes", table: "BaoBuddyCore", comment: "Reason a fixed SSH command is refused, after the word 'Command'.")
             case .notPrintableASCII:
                 return String(localized: "may only use printable ASCII characters", table: "BaoBuddyCore", comment: "Reason a fixed SSH command is refused, after the word 'Command'.")
             case .containsWhy:
-                return String(localized: "can't contain WHY=", table: "BaoBuddyCore", comment: "Reason a fixed SSH command is refused. Do not translate WHY= (a link parameter).")
+                return String(localized: "can't contain WHY= in any letter case", table: "BaoBuddyCore", comment: "Reason a fixed SSH command is refused, after the word 'Command'. Do not translate WHY= (a link parameter).")
             }
         }
     }
