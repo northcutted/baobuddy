@@ -98,7 +98,41 @@
     "test-compatibility"
   ],
   "runtime_dependencies": [
-    "swift-nio-ssh"
+    {
+      "name": "swift-asn1",
+      "version": "1.7.4",
+      "source": "https://github.com/apple/swift-asn1"
+    },
+    {
+      "name": "swift-atomics",
+      "version": "1.3.1",
+      "source": "https://github.com/apple/swift-atomics"
+    },
+    {
+      "name": "swift-collections",
+      "version": "1.7.6",
+      "source": "https://github.com/apple/swift-collections"
+    },
+    {
+      "name": "swift-crypto",
+      "version": "5.1.2",
+      "source": "https://github.com/apple/swift-crypto"
+    },
+    {
+      "name": "swift-nio",
+      "version": "2.105.0",
+      "source": "https://github.com/apple/swift-nio"
+    },
+    {
+      "name": "swift-nio-ssh",
+      "version": "0.15.1",
+      "source": "https://github.com/apple/swift-nio-ssh"
+    },
+    {
+      "name": "swift-system",
+      "version": "1.9.0",
+      "source": "https://github.com/apple/swift-system"
+    }
   ],
   "signing_repository": "git@github.com:northcutted/baobuddy-certs.git",
   "targets": [

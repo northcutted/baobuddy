@@ -126,6 +126,8 @@ jobs:
         run: bash scripts/integration-test-openbao.sh --wire
       - name: Build BaoBuddyHelper release binary
         run: swift build -c release --product BaoBuddyHelper --force-resolved-versions
+      - name: Check the release config's runtime dependencies
+        run: python3 -I scripts/ci/runtime_dependencies.py
       - name: Generate CycloneDX 1.5 SBOM
         run: |
           swift package show-dependencies --format json > deps.json
