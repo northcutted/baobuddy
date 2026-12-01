@@ -105,6 +105,46 @@ Open **BaoBuddyHelper.app** from Applications. Opened without CLI arguments (fro
 | **Activity** | Approvals and revocations made on this Mac, from the menu bar and the CLI. It stores metadata only, never tokens or keys. |
 | **General** | **Start BaoBuddy at Login**, **Expiry Notifications**, the AI agent and MCP configuration buttons, support links, **Copy Diagnostics**, and version information |
 
+## Receive grants approved on your iPhone
+
+**Applies to:** Mac app, iPhone app
+
+Your Mac can be the remote host for grants you approve on your iPhone. The grant arrives over SSH and goes into your login Keychain. It then appears in the menu bar and in `bao-buddy status` like a grant you approved on the Mac. You don’t install a separate receiver: the Mac app contains the [receiver](../receiver/README.md), and the running menu bar app stores the grant.
+
+### What you need
+
+- BaoBuddy running in the menu bar. macOS keeps the login Keychain locked for programs that SSH starts, so the receiver hands each store operation to the running app. Turn on **Start BaoBuddy at Login** in **Settings → General**. If a request arrives and BaoBuddy isn’t running, the command tries to start it and waits up to six seconds. If it still can’t reach BaoBuddy, the grant is refused and the iPhone revokes the new token.
+- Remote Login turned on for this Mac.
+- The Mac awake, and reachable from the iPhone on your network or VPN.
+- A saved server profile for the same server the iPhone uses. A profile with an mTLS client identity can’t be used, because the receiver can’t present a client certificate.
+- An SSH key on the iPhone. Create it under **Settings → Remote Host SSH Key**, as described in [Set up a remote host](../receiver/README.md#from-the-iphone-app).
+
+### Set it up
+
+1. On the iPhone, tap **Copy SSH Public Key** and send the key to the Mac. Universal Clipboard works.
+2. On the Mac, authorize that key. This example reads it from the clipboard; use `--key "ssh-… "` to pass the line instead.
+
+   ```bash
+   pbpaste | "$helper" receive-setup --key - --profile "My Vault"
+   ```
+
+   The command adds one line to `~/.ssh/authorized_keys`. The line limits the key to `bao-buddy receive` for that profile (`command="…",restrict`). It leaves your other lines as they are. If the key is already authorized in this way, it changes nothing. If the same key is authorized some other way, it stops and asks you to remove that line first.
+3. The command then prints whether Remote Login answers on this Mac. If it doesn’t, turn it on in **System Settings → General → Sharing → Remote Login** and allow only your own user. Allow key logins only, as the command explains.
+4. Add the Mac as a remote host on the iPhone with the values the command prints: the computer name, `<host name>.local`, port 22, your user name and this Mac’s SSH host key. The steps are in [Enter it on the iPhone](../receiver/README.md#enter-it-on-the-iphone). The command also prints the same entry as `remote_targets` JSON.
+5. Approve a grant on the iPhone with this Mac as the target.
+
+To stop receiving, run the same command with `--remove` and the same profile. It deletes only the line it would have written for that key.
+
+### What you see when a grant arrives
+
+The menu bar glyph unlocks and shows the remaining time. **This Mac** in the menu bar window and `bao-buddy status` list the grant, and any credentials from [extensions](EXTENSIONS.md) are in the Keychain. **Recent Activity** has an **Approved Grant** entry for **This Mac**, and the CSV export marks it as `another-device`. If you allow notifications, BaoBuddy posts **BaoBuddy Grant Received**. The grant expires on its own and can be revoked from the menu bar or from the iPhone.
+
+If BaoBuddy isn’t running on the Mac, the iPhone shows a refusal and nothing is stored. Open BaoBuddy and approve again.
+
+### Limits
+
+This path delivers a token and credentials from extensions. It doesn’t accept SSH certificates or GitHub push tokens: turn them off for grants sent to this Mac. See [the threat model](THREAT_MODEL.md#receiving-grants-on-the-mac) for what it opens up.
+
 ## Keep going
 
 - [CLI commands](REFERENCE.md#cli-commands-bao-buddy)

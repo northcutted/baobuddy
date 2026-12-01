@@ -62,6 +62,12 @@ struct BaoBuddyHelperCLI {
                 try await runRevoke(args: rest)
             case "ssh-key":
                 try runSSHKey(args: rest)
+            case "receive":
+                try runReceive(args: rest)
+            case "receive-setup":
+                try runReceiveSetup(args: rest)
+            case "receiver-store":
+                runReceiverStore(args: rest)
             case "-h", "--help", "help":
                 printUsage()
             default:
@@ -583,6 +589,49 @@ struct BaoBuddyHelperCLI {
         print(identity.openSSHPublicKey(comment: comment))
     }
 
+    /// The SSH forced command: writes the receiver's files and replaces this process with it.
+    private static func runReceive(args: [String]) throws {
+        let options = try ReceiveCommand.parse(args)
+        let profile = try loadActiveProfile(selector: options.profile)
+        try ReceiveCommand.run(options: options, profile: profile)
+    }
+
+    private static func runReceiveSetup(args: [String]) throws {
+        let opts = parseFlags(args)
+        guard let key = opts["key"], key != "1" else {
+            fputs("usage: bao-buddy receive-setup --key \"<ssh public key line>\" [--profile NAME] [--remove]\n", stderr)
+            exit(2)
+        }
+        let keyLine = key == "-"
+            ? String(data: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            : key
+        let profile = try loadActiveProfile(selector: opts["profile"], exactID: opts["profile-id"])
+        guard let executable = RunningExecutable.realURL() else {
+            throw ReceiveError(message: "Couldn't find this program's path.")
+        }
+        let report = try ReceiveSetup.run(
+            keyLine: keyLine,
+            profile: profile,
+            remove: opts["remove"] != nil,
+            env: .live(executable: executable)
+        )
+        print(report, terminator: "")
+    }
+
+    /// The receiver's credential store command. Exits with its own status.
+    private static func runReceiverStore(args: [String]) -> Never {
+        let (input, oversized) = ReceiverStoreCommand.readStandardInput()
+        let status = ReceiverStoreCommand.run(
+            args: args,
+            input: input,
+            inputOversized: oversized,
+            client: ReceiverStoreCommand.liveClient(),
+            stdout: { FileHandle.standardOutput.write($0) },
+            stderr: { fputs($0 + "\n", stderr) }
+        )
+        exit(status)
+    }
+
     private static func runPersonalToken(args: [String]) async throws {
         let opts = parseFlags(args)
         let profile = try loadActiveProfile(selector: opts["profile"], exactID: opts["profile-id"])
@@ -643,7 +692,7 @@ struct BaoBuddyHelperCLI {
     /// Flags that never take a value, so `--save mine` doesn't swallow a positional argument.
     static let booleanFlags: Set<String> = [
         "add-self", "copy", "include-self", "print-config", "qr",
-        "require-reason-elevated", "require-reason", "save", "self", "token-stdin", "force"
+        "remove", "require-reason-elevated", "require-reason", "save", "self", "token-stdin", "force"
     ]
 
     /// Parses `--flag value`, `--flag=value`, and boolean `--flag` (see `booleanFlags`).
@@ -722,6 +771,11 @@ struct BaoBuddyHelperCLI {
           ssh-key [--force]          Create the Secure Enclave SSH key for remote delivery and print it
           status [--on all|local|remote]
                                      Show active Mac and remote target grant status
+
+        receive grants from an iPhone or another Mac over SSH:
+          receive-setup --key "<ssh public key line>" [--profile NAME] [--remove]
+                                     Authorize a device's SSH key (`--key -` reads it from stdin),
+                                     check Remote Login, and print what to enter on the device
         """
         fputs(usage + "\n", stderr)
     }

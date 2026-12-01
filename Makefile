@@ -9,6 +9,10 @@ INSTALL_BIN_COMPAT := $(HOME)/.local/bin/bao-grant-helper
 # fall back to ad-hoc signing (`-`) so contributors can build locally out of the box.
 # Override anytime with `SIGN_IDENTITY="Developer ID Application: ..."` or `SIGN_IDENTITY="-"`.
 SIGN_IDENTITY ?= $(shell id=$$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n 1); printf '%s' "$${id:--}")
+# The Mac app bundles the Go receiver. Version and flags follow receiver/Makefile.
+RECEIVER_VERSION := $(shell sed -n 's/^VERSION ?= //p' receiver/Makefile)
+RECEIVER_LDFLAGS := -s -w -X main.version=$(RECEIVER_VERSION)
+RECEIVER_BUNDLE_PATH := Contents/Helpers/baobuddy-receiver
 IOS_SIM ?= platform=iOS Simulator,name=iPhone 18 Pro
 IPAD_SIM ?= platform=iOS Simulator,name=iPad Pro 13-inch (M5)
 # The pinned ios-release platform (northcutted/ios-release-workflows), run locally as PicStrip does.
@@ -27,7 +31,7 @@ help:
 	@echo "  make brand         Regenerate logo, app icon and brand assets from Branding/generate.py"
 	@echo "  make test-core     Run BaoBuddyCore SwiftPM unit tests"
 	@echo "  make test-ios      Build and test BaoBuddy iOS app on simulator"
-	@echo "  make build-mac     Build and sign $(APP_BUNDLE) (Hardened Runtime + Menu Bar)"
+	@echo "  make build-mac     Build and sign $(APP_BUNDLE) with the bundled receiver (needs Go)"
 	@echo "  make install-mac   Install $(APP_NAME) to /Applications and link ~/.local/bin/bao-buddy"
 	@echo "  make dist-mac      Package signed .zip, .dmg, SHA256SUMS.txt, and rendered Homebrew Cask"
 	@echo "  make lint          Run SwiftLint"
@@ -58,18 +62,22 @@ test-ios:
 		$(if $(TEST_RESULTS_DIR),-resultBundlePath "$(TEST_RESULTS_DIR)/ipad.xcresult")
 
 build-mac:
+	@command -v go >/dev/null 2>&1 || { echo "Go is required to build the Mac app, which bundles the receiver. Install Go 1.24 or later from https://go.dev/dl/ and try again." >&2; exit 1; }
 	swift build -c release --product BaoBuddyHelper --force-resolved-versions
 	rm -rf "$(APP_BUNDLE)"
-	mkdir -p "$(APP_BUNDLE)/Contents/MacOS" "$(APP_BUNDLE)/Contents/Resources"
+	mkdir -p "$(APP_BUNDLE)/Contents/MacOS" "$(APP_BUNDLE)/Contents/Helpers" "$(APP_BUNDLE)/Contents/Resources"
 	cp .build/release/BaoBuddyHelper "$(APP_BUNDLE)/Contents/MacOS/BaoBuddyHelper"
+	cd receiver && CGO_ENABLED=0 go build -trimpath -ldflags "$(RECEIVER_LDFLAGS)" -o "$(CURDIR)/$(APP_BUNDLE)/$(RECEIVER_BUNDLE_PATH)" ./cmd/baobuddy-receiver
+	chmod 0755 "$(APP_BUNDLE)/$(RECEIVER_BUNDLE_PATH)"
 	cp MacHelper/Info.plist "$(APP_BUNDLE)/Contents/Info.plist"
 	# One icon source for iOS and macOS: compile the Icon Composer file to Assets.car + AppIcon.icns.
 	xcrun actool BaoBuddy/AppIcon.icon --compile "$(APP_BUNDLE)/Contents/Resources" \
 		--platform macosx --minimum-deployment-target 15.0 --app-icon AppIcon \
 		--output-partial-info-plist "$(BUILD_DIR)/AppIcon-partial.plist" >/dev/null
 	cp MacHelper/MenuBarGlyph*.png "$(APP_BUNDLE)/Contents/Resources/"
-	if [ "$(SIGN_IDENTITY)" = "-" ]; then codesign --force --options runtime --sign - "$(APP_BUNDLE)"; else scripts/sign-mac-helper.sh "$(APP_BUNDLE)" "$(SIGN_IDENTITY)" "$(MAC_HELPER_PROFILE)"; fi
-	codesign --verify --strict --verbose=2 "$(APP_BUNDLE)"
+	# Sign the nested receiver first, then the app that seals it.
+	if [ "$(SIGN_IDENTITY)" = "-" ]; then codesign --force --options runtime --sign - "$(APP_BUNDLE)/$(RECEIVER_BUNDLE_PATH)" && codesign --force --options runtime --sign - "$(APP_BUNDLE)"; else scripts/sign-mac-helper.sh "$(APP_BUNDLE)" "$(SIGN_IDENTITY)" "$(MAC_HELPER_PROFILE)"; fi
+	codesign --verify --deep --strict --verbose=2 "$(APP_BUNDLE)"
 
 install-mac: build-mac
 	swift scripts/install-mac-helper.swift "$(APP_BUNDLE)" "$(INSTALL_APP)"
