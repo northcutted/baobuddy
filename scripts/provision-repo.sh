@@ -77,8 +77,10 @@ create_repos() {
 
   if repo_exists "$CERTS"; then skip "$CERTS exists"; else
     if confirm "Create PRIVATE repository $CERTS (fastlane match signing storage)?"; then
+      # No README: the first push must be fastlane match's, so its `master` branch becomes the
+      # default. The release workflow signs from the default branch.
       gh repo create "$CERTS" --private --description "Encrypted iOS signing assets for BaoBuddy (fastlane match)" \
-        --disable-wiki --add-readme >/dev/null
+        --disable-wiki >/dev/null
       done_ "created $CERTS"
     fi
   fi
