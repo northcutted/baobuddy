@@ -38,7 +38,7 @@ It asks before each step that's public or hard to undo, and skips anything that 
 
 `scripts/provision-repo.sh status` shows what exists without changing anything.
 
-**Tag namespaces.** The iOS app releases as `v0.1.0` (created by the publisher App). The Mac
+**Tag namespaces.** The iOS app releases as `v1.0.0` (created by the publisher App; the release tooling numbers a first release 1.0.0). The Mac
 helper and CLI use `helper-v0.1.0`. The receiver uses `receiver-v0.1.0`. Each product can advance its version independently.
 
 ## 2. Apple Developer: identifiers, certificate, provisioning profile
