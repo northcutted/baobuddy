@@ -187,5 +187,35 @@
     "tr",
     "zh-Hans",
     "zh-Hant"
-  ]
+  ],
+  "github_controls": {
+    "publisher_app_id": 3718913,
+    "rulesets": {
+      "Main": {
+        "id": 28440369,
+        "node_id": "RRS_lACqUmVwb3NpdG9yec5XrGb4zgGx9zE",
+        "updated_at": "2026-11-30T19:05:37.691-06:00",
+        "bypass_actors": [],
+        "bypass_nodes": []
+      },
+      "Release tags": {
+        "id": 28440370,
+        "node_id": "RRS_lACqUmVwb3NpdG9yec5XrGb4zgGx9zI",
+        "updated_at": "2026-11-30T19:05:38.538-06:00",
+        "bypass_actors": [
+          {
+            "actor_id": 3718913,
+            "actor_type": "Integration",
+            "bypass_mode": "always"
+          }
+        ],
+        "bypass_nodes": [
+          {
+            "id": "MDIyOkludGVncmF0aW9uQnlwYXNzQWN0b3IzNDA4NzQ5MA==",
+            "bypassMode": "ALWAYS"
+          }
+        ]
+      }
+    }
+  }
 }
