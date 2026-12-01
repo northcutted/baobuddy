@@ -90,9 +90,10 @@ fastlane match (the same layout as `picstrip-certs`). Seed it once from your Mac
 ```sh
 brew install fastlane
 umask 077
-cat > /tmp/asc-key.json <<EOF
-{"key_id": "KEY_ID", "issuer_id": "ISSUER_ID", "key_filepath": "$HOME/Downloads/AuthKey_KEY_ID.p8"}
-EOF
+# fastlane wants the key's contents in the file, not a path to it, and `in_house` (false for an
+# App Store team) because the API can't tell it which kind of team this is.
+jq -n --arg id KEY_ID --arg iss ISSUER_ID --rawfile key "$HOME/Downloads/AuthKey_KEY_ID.p8" \
+  '{key_id: $id, issuer_id: $iss, key: $key, in_house: false}' > /tmp/asc-key.json
 fastlane match appstore \
   --app_identifier com.northcutt.BaoBuddy,com.northcutt.BaoBuddy.LiveActivity \
   --git_url git@github.com:northcutted/baobuddy-certs.git \
