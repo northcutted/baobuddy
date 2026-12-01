@@ -404,9 +404,18 @@ enum ServerCommands {
     private static func makeAdminClient(opts: [String: String]) throws -> AdminClientContext {
         let addr = try resolveAddress(opts: opts)
         let caCertPath = resolveCACertPath(opts: opts)
-        let caPEM = try resolveCAPEM(opts: opts)
+        var caPEM = try resolveCAPEM(opts: opts)
         let namespace = resolveNamespace(opts: opts)
-        let mtlsIdentity = opts["mtls-identity"] ?? ""
+        var mtlsIdentity = opts["mtls-identity"] ?? ""
+        // With no certificate given, reuse the one this Mac already pins for the same server, so a
+        // command copied from the iPhone (which cannot name a file here) runs as pasted.
+        if caPEM.isEmpty,
+           let saved = BaoServerAdmin.savedConnection(for: addr, namespace: namespace, in: MultiProfileStore().load().profiles),
+           saved.openbao.isTLSPinned {
+            caPEM = saved.openbao.caPEM
+            if mtlsIdentity.isEmpty { mtlsIdentity = saved.openbao.mtlsClientIdentity }
+            fputs("Using the pinned certificate from the saved profile \"\(saved.displayName)\".\n", stderr)
+        }
         let client = try BaoServerAdmin.makeValidatedClient(
             address: addr,
             namespace: namespace,

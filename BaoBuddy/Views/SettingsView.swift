@@ -16,7 +16,6 @@ struct SettingsView: View {
     @State private var showSetupWizard: Bool = false
     @State private var showHelpSheet: Bool = false
     @State private var showSetupSnippet: Bool = false
-    @State private var copiedPEM: Bool = false
     @State private var copiedSSH: Bool = false
     @State private var copiedRegCmd: Bool = false
 
@@ -271,36 +270,10 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Text(model.devicePublicKeyPEM)
-                    .baoCaption2Font(monospaced: true)
-                    .textSelection(.enabled)
-
+                // One paste registers the key: the command carries it, so it never has to share the
+                // clipboard with the command that reads it.
                 Button {
-                    copyToClipboard(model.devicePublicKeyPEM)
-                    copiedPEM = true
-                    BaoHaptics.notify(.success)
-                    model.bannerMessage = String(localized: "Copied P-256 public key PEM.", comment: "Banner. P-256 and PEM are technical names.")
-                } label: {
-                    Label(
-                        copiedPEM ? "Copied P-256 Public Key" : "Copy P-256 Public Key PEM",
-                        systemImage: copiedPEM ? "checkmark" : "doc.on.doc"
-                    )
-                }
-
-                Button {
-                    let cmd: String
-                    if let active = model.profile {
-                        cmd = "pbpaste | " + BaoServerAdmin.renderDeviceAddCommand(
-                            address: active.openbao.address,
-                            namespace: active.openbao.namespace,
-                            caCertPath: active.openbao.isTLSPinned ? "<ca.pem>" : "",
-                            mtlsClientIdentity: active.openbao.mtlsClientIdentity,
-                            mount: mount
-                        )
-                    } else {
-                        cmd = "pbpaste | bao-buddy device add --mount \(mount)"
-                    }
-                    copyToClipboard(cmd)
+                    copyToClipboard(model.deviceRegistrationCommand())
                     copiedRegCmd = true
                     BaoHaptics.notify(.success)
                 } label: {
@@ -310,7 +283,19 @@ struct SettingsView: View {
                     )
                 }
 
+                Text("Paste it into Terminal on a Mac with BaoBuddy and an admin token. The command includes this key.", comment: "Caption under the button that copies a Terminal command. Terminal is the macOS app; BaoBuddy is not translated.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                // For any other route: AirDrop or send the key itself.
+                ShareLink(item: model.devicePublicKeyPEM) {
+                    Label("Share Public Key…", systemImage: "square.and.arrow.up")
+                }
+
                 DisclosureGroup("OpenBao JWT Auth Snippet", isExpanded: $showSetupSnippet) {
+                    Text(model.devicePublicKeyPEM)
+                        .baoCaption2Font(monospaced: true)
+                        .textSelection(.enabled)
                     Text(model.openBaoSetupSnippet())
                         .baoCaption2Font(monospaced: true)
                         .textSelection(.enabled)

@@ -19,7 +19,7 @@ struct SetupWizardView: View {
     @State private var showManualSheet: Bool = false
     @State private var showQRScanner: Bool = false
     @State private var showSetupSnippet: Bool = false
-    @State private var copiedPEM: Bool = false
+    @State private var copiedRegCmd: Bool = false
     @State private var copiedSSH: Bool = false
     @State private var isTestingHealth: Bool = false
     @State private var healthMessage: String?
@@ -205,18 +205,14 @@ struct SetupWizardView: View {
                         .foregroundStyle(BaoTheme.active)
                 }
 
-                Text(model.devicePublicKeyPEM)
-                    .baoCaption2Font(monospaced: true)
-                    .textSelection(.enabled)
-
                 Button {
-                    copyToClipboard(model.devicePublicKeyPEM)
-                    copiedPEM = true
+                    copyToClipboard(model.deviceRegistrationCommand())
+                    copiedRegCmd = true
                     BaoHaptics.notify(.success)
                 } label: {
                     Label(
-                        copiedPEM ? "Copied P-256 Public Key" : "Copy P-256 Public Key PEM",
-                        systemImage: copiedPEM ? "checkmark" : "doc.on.doc"
+                        copiedRegCmd ? "Copied Mac Register Command" : "Copy `bao-buddy device add` Command",
+                        systemImage: copiedRegCmd ? "checkmark" : "terminal"
                     )
                 }
 
@@ -233,23 +229,17 @@ struct SetupWizardView: View {
                 } else {
                     Text("This key is dedicated to this server and never reused across deployments.")
                 }
-            } else if let active = model.profile {
-                let regCmd = BaoServerAdmin.renderDeviceAddCommand(
-                    address: active.openbao.address,
-                    namespace: active.openbao.namespace,
-                    caCertPath: active.openbao.isTLSPinned ? "<ca.pem>" : "",
-                    mtlsClientIdentity: active.openbao.mtlsClientIdentity,
-                    mount: active.openbao.jwtAuth.mount
-                )
-                Text("Register this PEM on OpenBao with `pbpaste | \(regCmd)`, or expand the raw OpenBao CLI commands below.", comment: "Footer. %@ is a Terminal command; do not translate anything inside backticks. PEM is a key file format.")
             } else {
-                Text("Register this PEM on OpenBao with `pbpaste | bao-buddy device add --mount jwt-user`, or expand the raw OpenBao CLI commands below.", comment: "Footer. Do not translate the Terminal command inside backticks. PEM is a key file format.")
+                Text("Paste it into Terminal on a Mac with BaoBuddy and an admin token. The command includes this key.", comment: "Caption under the button that copies a Terminal command. Terminal is the macOS app; BaoBuddy is not translated.")
             }
         }
 
         if !model.devicePublicKeyPEM.isEmpty {
             Section {
                 DisclosureGroup("OpenBao CLI Setup Commands", isExpanded: $showSetupSnippet) {
+                    Text(model.devicePublicKeyPEM)
+                        .baoCaption2Font(monospaced: true)
+                        .textSelection(.enabled)
                     Text(model.openBaoSetupSnippet())
                         .baoCaption2Font(monospaced: true)
                         .textSelection(.enabled)
