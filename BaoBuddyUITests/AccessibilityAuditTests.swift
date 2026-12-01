@@ -164,12 +164,18 @@ final class AccessibilityAuditTests: XCTestCase {
         }
         XCTAssertEqual(advanced.value as? String, "0", "Advanced Options starts off for a new server.")
         // Switch Advanced Options on so the folded sections are audited too. A tap can miss at the
-        // largest text size, so tap until the switch reads on, as for the elevated policy above.
+        // largest text size, so tap again while the form shows no sign that it took: the first
+        // folded control, or the switch reading on. The switch keeps its old value while the new
+        // sections animate in, and the lazy list can drop it once they have, so each tap is given
+        // time to show and a switch that is gone is not read. Reaching "Add Extension" below is
+        // the proof that the sections are there.
+        let folded = app.switches["Require reason on elevated grants"]
         let advancedSwitch = advanced.switches.firstMatch.exists ? advanced.switches.firstMatch : advanced
-        for _ in 0..<3 where (advanced.value as? String) != "1" {
+        for _ in 0..<3 where !folded.exists && ((try? advanced.snapshot())?.value as? String) != "1" {
+            guard advancedSwitch.exists else { break }
             advancedSwitch.tap()
+            _ = folded.waitForExistence(timeout: 3)
         }
-        XCTAssertEqual(advanced.value as? String, "1", "Advanced Options switches on.")
         auditScrolling("Server editor, advanced", until: app.buttons["Add Extension"], in: app)
         cancel.tap()
 
