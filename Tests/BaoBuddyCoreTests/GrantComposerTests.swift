@@ -223,6 +223,8 @@ final class GrantComposerTests: XCTestCase {
         XCTAssertEqual(state.command, "echo \"hi\" 'x' --force -n")
         state.command = "a\nb\r\nc"
         XCTAssertEqual(state.command, "a b c")
+        state.command = "uptime\n"
+        XCTAssertEqual(state.command, "uptime", "Return is not part of the command")
     }
 
     // MARK: Bundles

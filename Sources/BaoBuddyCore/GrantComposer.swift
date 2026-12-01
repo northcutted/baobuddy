@@ -263,8 +263,8 @@ public struct GrantComposerState: Equatable, Sendable {
     }
 
     /// The policies the catalog choices put on the request, in catalog order: each entry's `name`,
-    /// then its `write`. With nothing chosen, the profile's no-secrets policy when it has one.
-    public func policyNames(profile: BaoProfile) -> [String] {
+    /// then its `write`. Choices for entries the profile no longer lists are ignored.
+    public func chosenPolicyNames(profile: BaoProfile) -> [String] {
         let config = profile.openbao
         var names: [String] = []
         for entry in config.grantPolicies {
@@ -276,8 +276,15 @@ public struct GrantComposerState: Equatable, Sendable {
             }
         }
         for name in extraPolicies where !names.contains(name) { names.append(name) }
-        if names.isEmpty, !config.noSecretsPolicy.isEmpty {
-            return [config.noSecretsPolicy]
+        return names
+    }
+
+    /// What goes on the request: the chosen policies, or with none chosen the profile's no-secrets
+    /// policy when it has one.
+    public func policyNames(profile: BaoProfile) -> [String] {
+        let names = chosenPolicyNames(profile: profile)
+        if names.isEmpty, !profile.openbao.noSecretsPolicy.isEmpty {
+            return [profile.openbao.noSecretsPolicy]
         }
         return names
     }
@@ -286,16 +293,25 @@ public struct GrantComposerState: Equatable, Sendable {
     public func carriesNoSecrets(profile: BaoProfile) -> Bool {
         let config = profile.openbao
         return config.usesCustomPolicies && !config.noSecretsPolicy.isEmpty
-            && levels.isEmpty && extraPolicies.isEmpty
+            && chosenPolicyNames(profile: profile).isEmpty
+    }
+
+    /// The chosen SSH hosts that the profile lists, in the profile's order. Empty for a local grant.
+    public func selectedHosts(profile: BaoProfile) -> [String] {
+        guard effectiveTarget(profile: profile) == .t3 else { return [] }
+        return profile.openbao.ssh.hosts.map(\.name).filter { sshHosts.contains($0) }
+    }
+
+    /// The chosen credential extensions that the profile enables, in the profile's order.
+    public func selectedExtensionIDs(profile: BaoProfile) -> [String] {
+        profile.openbao.enabledExtensions.map(\.id).filter { extensions.contains($0) }
     }
 
     /// True when the person chose something besides secrets: an SSH host (remote only) or an
     /// extension. A grant with no secrets needs one of these. (The push token is a feature of
     /// profiles without a catalog, which have no no-secrets policy.)
     public func hasAccessBesidesSecrets(profile: BaoProfile) -> Bool {
-        let remote = effectiveTarget(profile: profile) == .t3
-        let hasExtension = !extensions.intersection(profile.openbao.enabledExtensions.map(\.id)).isEmpty
-        return hasExtension || (remote && !sshHosts.isEmpty)
+        !selectedHosts(profile: profile).isEmpty || !selectedExtensionIDs(profile: profile).isEmpty
     }
 
     /// The request the composer stands for, built with the same type a deep link produces, not yet
@@ -309,12 +325,12 @@ public struct GrantComposerState: Equatable, Sendable {
             hours: min(max(hours, 1), config.maxHours),
             write: catalog ? false : write,
             keys: catalog ? [] : config.keys.map(\.name).filter { keys.contains($0) },
-            sshHosts: remote ? config.ssh.hosts.map(\.name).filter { sshHosts.contains($0) } : [],
+            sshHosts: selectedHosts(profile: profile),
             push: remote && !catalog ? push : false,
             customPolicies: catalog ? policyNames(profile: profile) : [],
             why: why,
-            extensions: config.enabledExtensions.map(\.id).filter { extensions.contains($0) },
-            command: remote && !sshHosts.isEmpty ? command : ""
+            extensions: selectedExtensionIDs(profile: profile),
+            command: selectedHosts(profile: profile).isEmpty ? "" : command
         )
         if let bundleID, bundleScopeMatches(request, bundleID: bundleID, profile: profile) {
             request.bundle = bundleID
@@ -337,8 +353,7 @@ public struct GrantComposerState: Equatable, Sendable {
     public func problem(profile: BaoProfile) -> GrantComposerProblem? {
         let config = profile.openbao
         if config.usesCustomPolicies {
-            let nothingChosen = levels.isEmpty && extraPolicies.isEmpty
-            if nothingChosen {
+            if chosenPolicyNames(profile: profile).isEmpty {
                 // Without a no-secrets policy, today's rule holds: at least one policy.
                 guard !config.noSecretsPolicy.isEmpty else { return .nothingSelected }
                 guard hasAccessBesidesSecrets(profile: profile) else {
@@ -376,7 +391,7 @@ public struct GrantComposerState: Equatable, Sendable {
 
     public func isElevated(profile: BaoProfile) -> Bool {
         guard problem(profile: profile) != .nothingSelected else {
-            return !sshHosts.isEmpty && effectiveTarget(profile: profile) == .t3
+            return !selectedHosts(profile: profile).isEmpty
         }
         return assembled(profile: profile).isElevated(profile: profile)
     }
@@ -384,7 +399,7 @@ public struct GrantComposerState: Equatable, Sendable {
     // MARK: Command field
 
     public func commandField(profile: BaoProfile) -> GrantCommandField {
-        guard effectiveTarget(profile: profile) == .t3, !sshHosts.isEmpty else { return .hidden }
+        guard !selectedHosts(profile: profile).isEmpty else { return .hidden }
         switch profile.openbao.ssh.commands {
         case .off: return .hidden
         case .allowed: return .optional
@@ -403,7 +418,7 @@ public struct GrantComposerState: Equatable, Sendable {
     }
 
     /// Turns what a keyboard may have substituted back into the characters a command is made of,
-    /// and joins pasted lines with a space so a command stays one line.
+    /// drops a trailing line break, and joins pasted lines with a space so a command stays one line.
     public static func cleanedCommandInput(_ raw: String) -> String {
         var text = raw
         for (smart, plain) in [
@@ -414,6 +429,8 @@ public struct GrantComposerState: Equatable, Sendable {
         ] {
             text = text.replacingOccurrences(of: smart, with: plain)
         }
+        // A trailing line break is Return (or a copied line's end), not part of the command.
+        while let last = text.last, last.isNewline { text.removeLast() }
         for newline in ["\r\n", "\n", "\r"] {
             text = text.replacingOccurrences(of: newline, with: " ")
         }
