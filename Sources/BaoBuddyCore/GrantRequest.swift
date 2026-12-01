@@ -451,6 +451,16 @@ public struct GrantRequest: Equatable, Sendable {
         _ = try parseRequest(text, target: .t3, profile: profile, allowUncataloguedPolicies: false, isBundleBody: true)
     }
 
+    /// The scope a bundle stands for, parsed from the bundle's own `request` with the same parser a
+    /// `BUNDLE=` link uses. It has no reason yet, so the audit-reason rules don't apply, and it is
+    /// parsed for a remote target so a bundle that needs one still parses. A composer fills itself
+    /// from this request; it never re-reads the text.
+    public static func bundleScope(_ bundle: BaoBundle, profile: BaoProfile) throws -> GrantRequest {
+        var request = try parseRequest(bundle.request, target: .t3, profile: profile, allowUncataloguedPolicies: false, isBundleBody: true)
+        request.bundle = bundle.id
+        return request
+    }
+
     private static func parseRequest(
         _ requestString: String,
         target: GrantTarget,
