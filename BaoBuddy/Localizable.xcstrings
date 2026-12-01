@@ -4887,6 +4887,9 @@
         }
       }
     },
+    "Bundle" : {
+
+    },
     "CA Certificate PEM" : {
       "comment" : "VoiceOver label for a text box holding a certificate authority certificate in PEM format.",
       "localizations" : {
@@ -19039,6 +19042,12 @@
         }
       }
     },
+    "No secrets" : {
+      "comment" : "Title of a policy that grants no access to secrets, in the approval sheet."
+    },
+    "No secrets: this policy can't read anything" : {
+
+    },
     "No server configured" : {
       "comment" : "Error detail after: Invalid OpenBao URL:",
       "localizations" : {
@@ -19341,6 +19350,9 @@
           }
         }
       }
+    },
+    "Not in this server's catalog. The server decides what %@ allows." : {
+
     },
     "Only needed when delivering grants over SSH." : {
       "comment" : "Settings: subtitle of the remote host SSH key.",
@@ -21766,6 +21778,9 @@
         }
       }
     },
+    "Policy not in catalog" : {
+      "comment" : "Title of an OpenBao policy the server profile doesn't list, in the approval sheet. The policy's own name is shown next to it."
+    },
     "Port (22)" : {
       "comment" : "Text field: the SSH port; 22 is the default.",
       "localizations" : {
@@ -22674,6 +22689,9 @@
           }
         }
       }
+    },
+    "Read access" : {
+
     },
     "Reason" : {
       "comment" : "Label: the audit reason entered for the grant.",
@@ -25812,6 +25830,9 @@
         }
       }
     },
+    "Runs only this command" : {
+
+    },
     "SSH Certificate" : {
       "comment" : "Label in the approval sheet: an SSH certificate included in the grant.",
       "localizations" : {
@@ -28853,6 +28874,9 @@
           }
         }
       }
+    },
+    "Shell: a full login, not limited to one command" : {
+
     },
     "Short description (optional)" : {
       "comment" : "Text field: a description of a policy.",
@@ -32913,6 +32937,9 @@
           }
         }
       }
+    },
+    "Write access" : {
+
     },
     "Your clipboard is empty. Copy a profile JSON first, or configure manually below." : {
       "comment" : "Error in setup when pasting from an empty clipboard.",

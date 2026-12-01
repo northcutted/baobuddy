@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ (not in the catalog)" : {
+      "comment" : "One policy in a grant scope that the server profile doesn't list. %@ is the OpenBao policy name, which is not translated.",
+      "extractionState" : "manual"
+    },
+    "%@ (write) [%@]" : {
+      "comment" : "One policy in a grant scope: the write level of a named item. %1$@ is the item's name; %2$@ is the OpenBao policy name, which is not translated.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (write) [%2$@]"
+          }
+        }
+      }
+    },
     "%@ [%@, policy %@]" : {
       "comment" : "A credential extension in a grant scope. %1$@ is its name; %2$@ is an OpenBao path; %3$@ is an OpenBao policy name.",
       "extractionState" : "manual",
@@ -1069,6 +1085,14 @@
         }
       }
     },
+    "A bundle's request %@" : {
+      "comment" : "Error. %@ completes the sentence, for example: can't contain WHY=",
+      "extractionState" : "manual"
+    },
+    "A grant with no secrets must also include SSH, a GitHub push token, or a credential extension" : {
+      "comment" : "Error. A grant with no secrets would do nothing on its own.",
+      "extractionState" : "manual"
+    },
     "AWS STS Credentials" : {
       "comment" : "Name of a built-in credential extension template (an example that mints extra credentials with a grant). AWS STS, PKI and GitHub App are product/technical names.",
       "extractionState" : "manual",
@@ -1783,6 +1807,10 @@
         }
       }
     },
+    "Applications" : {
+      "comment" : "Demo mode: name of a group of sample OpenBao policies.",
+      "extractionState" : "manual"
+    },
     "Approved Grant" : {
       "comment" : "Activity log entry title: a grant was approved.",
       "extractionState" : "manual",
@@ -1885,6 +1913,10 @@
         }
       }
     },
+    "BUNDLE= can only be combined with HOURS= and WHY=, not '%@'" : {
+      "comment" : "Error parsing a grant link. Do not translate BUNDLE=, HOURS= or WHY= (link parameters). %@ is the other parameter.",
+      "extractionState" : "manual"
+    },
     "Biometric authentication was cancelled" : {
       "comment" : "Error shown when the user cancels Face ID or Touch ID.",
       "extractionState" : "manual",
@@ -1986,6 +2018,22 @@
           }
         }
       }
+    },
+    "Bundles: %@" : {
+      "comment" : "Notice before importing a server profile. A bundle is a pre-written grant scope. %@ is a comma-separated list of bundle names.",
+      "extractionState" : "manual"
+    },
+    "CMD= needs a remote target and at least one SSH host" : {
+      "comment" : "Error parsing a grant link. Do not translate CMD= (a link parameter).",
+      "extractionState" : "manual"
+    },
+    "Clusters" : {
+      "comment" : "Demo mode: name of a group of sample OpenBao policies.",
+      "extractionState" : "manual"
+    },
+    "Command %@" : {
+      "comment" : "Error about a fixed SSH command. %@ completes the sentence, for example: is empty",
+      "extractionState" : "manual"
     },
     "Could not acquire lock on remote grant accessor store: %@" : {
       "comment" : "Error. %@ is a system error message.",
@@ -3006,6 +3054,10 @@
           }
         }
       }
+    },
+    "Databases" : {
+      "comment" : "Demo mode: name of a group of sample OpenBao policies.",
+      "extractionState" : "manual"
     },
     "Demo Build Runner" : {
       "comment" : "Demo mode: name of the simulated remote host that receives grants (a build machine).",
@@ -4644,6 +4696,10 @@
           }
         }
       }
+    },
+    "Grant links may name policies that match: %@ (marked as not in the catalog)" : {
+      "comment" : "Notice before importing a server profile. %@ is a comma-separated list of policy name patterns.",
+      "extractionState" : "manual"
     },
     "Grant reason must match server format (%@)" : {
       "comment" : "Error. %@ is the expected format (a hint or regular expression set by the server admin).",
@@ -7315,6 +7371,10 @@
         }
       }
     },
+    "No secrets [%@]" : {
+      "comment" : "Grant scope: the grant's policy grants no access to secrets. %@ is the OpenBao policy name, which is not translated.",
+      "extractionState" : "manual"
+    },
     "None" : {
       "comment" : "Remote host status value: nothing is granted.",
       "extractionState" : "manual",
@@ -8035,6 +8095,10 @@
         }
       }
     },
+    "Policy patterns, bundles and personal-token policies" : {
+      "comment" : "A setting that changed in an imported server profile: pre-written grant scopes and which policy names may be requested.",
+      "extractionState" : "manual"
+    },
     "Print token to the program that asked" : {
       "comment" : "Where a token goes, in the Face ID / Touch ID prompt: the token is printed for the command-line program that asked for it.",
       "extractionState" : "manual",
@@ -8754,6 +8818,10 @@
           }
         }
       }
+    },
+    "Read the app settings and check how long staging has been up" : {
+      "comment" : "Demo mode: description of a sample bundle, a pre-written grant scope.",
+      "extractionState" : "manual"
     },
     "Read-only access to staging database secrets" : {
       "comment" : "Demo mode: description of a sample OpenBao policy.",
@@ -11443,6 +11511,10 @@
         }
       }
     },
+    "Staging check" : {
+      "comment" : "Demo mode: name of a sample bundle, a pre-written grant scope.",
+      "extractionState" : "manual"
+    },
     "Stored SSH private key data is invalid" : {
       "comment" : "Error.",
       "extractionState" : "manual",
@@ -12054,6 +12126,14 @@
           }
         }
       }
+    },
+    "The no-secrets policy can't be combined with other policies" : {
+      "comment" : "Error. The no-secrets policy is a policy that grants no access to secrets.",
+      "extractionState" : "manual"
+    },
+    "The policy '%@' can't be requested" : {
+      "comment" : "Error. %@ is the OpenBao policy name root or default, which are never granted.",
+      "extractionState" : "manual"
     },
     "The profile has no remote_target.host_key; refusing to connect to an unverified SSH host" : {
       "comment" : "Error. Do not translate remote_target.host_key (a setting name).",
@@ -12877,6 +12957,10 @@
         }
       }
     },
+    "This server profile doesn't allow fixed SSH commands (ssh.commands is off)" : {
+      "comment" : "Error. Do not translate ssh.commands (a setting name).",
+      "extractionState" : "manual"
+    },
     "This server profile doesn't meet your organization's policy: %@" : {
       "comment" : "Error. %@ explains which organization (MDM) rule is not met.",
       "extractionState" : "manual",
@@ -12978,6 +13062,14 @@
           }
         }
       }
+    },
+    "This server profile has no no_secrets_policy, so POLICIES=none isn't available" : {
+      "comment" : "Error. Do not translate no_secrets_policy or POLICIES=none (setting and link parameter names).",
+      "extractionState" : "manual"
+    },
+    "This server profile only grants SSH access for a fixed command; add CMD=" : {
+      "comment" : "Error parsing a grant link. Do not translate CMD= (a link parameter).",
+      "extractionState" : "manual"
     },
     "Token for this device" : {
       "comment" : "Where a grant goes, in the Face ID / Touch ID prompt: a token shown on this device.",
@@ -13494,6 +13586,22 @@
           }
         }
       }
+    },
+    "Unknown bundle '%@'; expected one of %@" : {
+      "comment" : "Error. %1$@ is a bundle ID; %2$@ is a comma-separated list of bundle IDs.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Unknown bundle '%1$@'; expected one of %2$@"
+          }
+        }
+      }
+    },
+    "Unknown bundle '%@'; this server profile has no bundles" : {
+      "comment" : "Error. %@ is a bundle ID. A bundle is a named, pre-written grant scope.",
+      "extractionState" : "manual"
     },
     "Unknown credential extension '%@'; expected one of %@" : {
       "comment" : "Error. %1$@ is an extension ID; %2$@ is a comma-separated list of allowed IDs.",
@@ -14124,6 +14232,18 @@
           }
         }
       }
+    },
+    "can't contain BUNDLE=" : {
+      "comment" : "Completes the sentence 'A bundle's request ...'. Do not translate BUNDLE= (a link parameter).",
+      "extractionState" : "manual"
+    },
+    "can't contain WHY=" : {
+      "comment" : "Completes the sentence 'A bundle's request ...'. Do not translate WHY= (a link parameter).",
+      "extractionState" : "manual"
+    },
+    "can't contain WHY= in any letter case" : {
+      "comment" : "Reason a fixed SSH command is refused, after the word 'Command'. Do not translate WHY= (a link parameter).",
+      "extractionState" : "manual"
     },
     "ci-deploy-worker (idle)" : {
       "comment" : "Demo mode: a simulated background task on the remote host. Do not translate ci-deploy-worker (a task name); translate the state in parentheses.",
@@ -15169,6 +15289,14 @@
         }
       }
     },
+    "is empty" : {
+      "comment" : "Reason a fixed SSH command is refused, after the word 'Command'.",
+      "extractionState" : "manual"
+    },
+    "is longer than 256 bytes" : {
+      "comment" : "Reason a fixed SSH command is refused, after the word 'Command'.",
+      "extractionState" : "manual"
+    },
     "keys: %@" : {
       "comment" : "Grant scope, after a semicolon. %@ is a comma-separated list of restricted secret key names (not translated).",
       "extractionState" : "manual",
@@ -15475,6 +15603,10 @@
         }
       }
     },
+    "may only use printable ASCII characters" : {
+      "comment" : "Reason a fixed SSH command is refused, after the word 'Command'.",
+      "extractionState" : "manual"
+    },
     "remote_target.host_key is required: BaoBuddy refuses to deliver grants to an unverified SSH host" : {
       "comment" : "Error. Do not translate remote_target.host_key (a setting name).",
       "extractionState" : "manual",
@@ -15576,6 +15708,10 @@
           }
         }
       }
+    },
+    "runs only: %@" : {
+      "comment" : "Grant scope, after the SSH logins: the SSH certificate can only run this one command. %@ is the command, shown exactly and not translated.",
+      "extractionState" : "manual"
     },
     "unset" : {
       "comment" : "Shown in place of an SSH signing role name when none is configured.",
