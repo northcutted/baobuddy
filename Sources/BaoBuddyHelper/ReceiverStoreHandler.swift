@@ -172,7 +172,7 @@ struct ReceiverStoreHandler: Sendable {
                   let expiresAt = item.expiresAt, expiresAt >= 0, seen.insert(name).inserted else {
                 throw ReceiverStoreError(message: "A credential in the request is malformed or repeated.")
             }
-            // The receiver sends 0 for a credential with no expiry of its own.
+            // The receiver sends each credential's expiry, never later than the token's. 0 means none.
             result.append(MintedExtensionArtifact(name: name, content: content, expiresAt: expiresAt == 0 ? nil : expiresAt))
         }
         return result

@@ -113,7 +113,7 @@ Your Mac can be the remote host for grants you approve on your iPhone. The grant
 
 ### What you need
 
-- BaoBuddy running in the menu bar. macOS keeps the login Keychain locked for programs that SSH starts, so the receiver hands each store operation to the running app. Turn on **Start BaoBuddy at Login** in **Settings → General**. If a request arrives and BaoBuddy isn’t running, the command tries to start it and waits up to six seconds. If it still can’t reach BaoBuddy, the grant is refused and the iPhone revokes the new token.
+- BaoBuddy running in the menu bar. macOS keeps the login Keychain locked for programs that SSH starts, so the receiver hands each store operation to the running app. Turn on **Start BaoBuddy at Login** in **Settings → General**. If a request arrives and BaoBuddy isn’t running, the command tries to start it and waits up to five seconds. If it still can’t reach BaoBuddy, the grant is refused and the iPhone revokes the new token.
 - Remote Login turned on for this Mac.
 - The Mac awake, and reachable from the iPhone on your network or VPN.
 - A saved server profile for the same server the iPhone uses. A profile with an mTLS client identity can’t be used, because the receiver can’t present a client certificate.

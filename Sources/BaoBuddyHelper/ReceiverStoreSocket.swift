@@ -298,8 +298,10 @@ struct ReceiverStoreClient: Sendable {
     /// Asks macOS to start the app. Called at most once, when the first connection fails.
     var launchApp: @Sendable () -> Void
     var retryInterval: TimeInterval = 0.2
-    var retryWindow: TimeInterval = 6
-    var responseTimeout: TimeInterval = 8
+    // The receiver gives its store command 10 seconds in all. Starting the app and getting its
+    // answer must fit inside that, or the receiver reports a timeout instead of our message.
+    var retryWindow: TimeInterval = 5
+    var responseTimeout: TimeInterval = 4
 
     func roundTrip(_ request: Data) throws -> Data {
         let fd = try connectLaunchingIfNeeded()
