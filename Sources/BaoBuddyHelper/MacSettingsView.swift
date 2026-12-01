@@ -1692,6 +1692,8 @@ struct MacEditProfileSheet: View {
     private let originalExpectedAudience: String?
     private let existingKeys: [BaoKeyItem]
     private let existingSSH: BaoSSHConfig
+    /// The saved settings this form doesn't edit (policy patterns, bundles, and so on), carried over on save.
+    private let existingOpenBao: BaoOpenBaoConfig?
     private let existingGitHubAppItem: String
     private let existingGitHubTokenPath: String
 
@@ -1757,6 +1759,7 @@ struct MacEditProfileSheet: View {
         self.originalExpectedAudience = existing?.openbao.expectedOriginMountAudience
         self.existingKeys = existing?.openbao.keys ?? []
         self.existingSSH = existing?.openbao.ssh ?? BaoSSHConfig(role: "", hosts: [])
+        self.existingOpenBao = existing?.openbao
         self.existingGitHubAppItem = existing?.openbao.githubAppItem ?? ""
         self.existingGitHubTokenPath = existing?.openbao.githubTokenPath ?? ""
 
@@ -2446,7 +2449,8 @@ struct MacEditProfileSheet: View {
             defaultSelected: customPolicies.isEmpty && !newPolicyElevated
         )
         if let idx = customPolicies.firstIndex(where: { $0.name == trimmed }) {
-            customPolicies[idx] = policy
+            // Group, write variant and path aren't edited here, so the replaced entry's are kept.
+            customPolicies[idx] = BaoOpenBaoConfig.mergingScopedFields(of: customPolicies[idx], into: policy)
         } else {
             customPolicies.append(policy)
         }
@@ -2499,7 +2503,7 @@ struct MacEditProfileSheet: View {
         let rawRemoteRole = remoteTokenRole.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedRemoteRole = rawRemoteRole.isEmpty ? resolvedLocalRole : rawRemoteRole
 
-        let profile = BaoProfile(
+        var profile = BaoProfile(
             id: existingID ?? UUID().uuidString.lowercased(),
             version: 1,
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -2544,6 +2548,9 @@ struct MacEditProfileSheet: View {
             ),
             remoteTargets: targetsToSave
         )
+        if let existingOpenBao {
+            profile.openbao.carryScopedGrantSettings(from: existingOpenBao)
+        }
 
         do {
             try profile.validate(requireHostKey: enableRemote, requireTLSPinning: state.enforceTLSPinning)

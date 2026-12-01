@@ -266,7 +266,7 @@ func (r *Receiver) checkToken(info openbao.TokenInfo) error {
 	case info.Type == "batch":
 		return fmt.Errorf("batch tokens can't be revoked individually and are refused")
 	}
-	if len(r.Cfg.AllowedPolicies) > 0 {
+	if r.Cfg.PolicyChecked() {
 		if info.Policies == nil {
 			return errors.New("OpenBao did not report the token policies")
 		}
@@ -276,8 +276,8 @@ func (r *Receiver) checkToken(info openbao.TokenInfo) error {
 			}
 		}
 		for _, p := range slices.Concat(info.Policies, info.IdentityPolicies) {
-			if p != "default" && !slices.Contains(r.Cfg.AllowedPolicies, p) {
-				return fmt.Errorf("policy %q isn't in this receiver's allowed_policies", p)
+			if p != "default" && !r.Cfg.PolicyAllowed(p) {
+				return fmt.Errorf("policy %q isn't in this receiver's allowed_policies or allowed_policy_globs", p)
 			}
 		}
 	}

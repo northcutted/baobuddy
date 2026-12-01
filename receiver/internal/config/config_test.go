@@ -130,3 +130,69 @@ func TestLoadCredentialStoreCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestPolicyGlobsAreRestricted(t *testing.T) {
+	for _, bad := range []string{"", "*", "**", "ab*", "a*", "*-read", "ab", "item-?", "item/*", "item *", "item-*;x", "ítem-*"} {
+		if err := ValidatePolicyGlob(bad); err == nil {
+			t.Errorf("glob %q should be rejected", bad)
+		}
+	}
+	for _, good := range []string{"abc*", "item-*", "item-lab.*", "exact-name", "a.b-*c*", "team:db@prod-*"} {
+		if err := ValidatePolicyGlob(good); err != nil {
+			t.Errorf("glob %q should be accepted: %v", good, err)
+		}
+	}
+	c := Config{OpenBaoAddr: "https://vault.example", AllowedPolicyGlobs: []string{"item-*", "*"}}
+	c.ApplyDefaults()
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "allowed_policy_globs") {
+		t.Errorf("a bare * in the config must be rejected, got %v", err)
+	}
+}
+
+func TestPolicyGlobMatching(t *testing.T) {
+	cases := []struct {
+		glob, name string
+		want       bool
+	}{
+		{"item-*", "item-foo", true},
+		{"item-*", "item-", true},
+		{"item-*", "item", false},
+		{"item-*", "Item-foo", false},
+		{"item-*", "xitem-foo", false},
+		{"a*b*c", "aXXbYYc", true},
+		{"a*b*c", "aXXbYY", false},
+		{"exact", "exact", true},
+		{"exact", "exactly", false},
+	}
+	for _, c := range cases {
+		if got := MatchPolicyGlob(c.glob, c.name); got != c.want {
+			t.Errorf("MatchPolicyGlob(%q, %q) = %v, want %v", c.glob, c.name, got, c.want)
+		}
+	}
+}
+
+func TestPolicyAllowedUsesListAndGlobs(t *testing.T) {
+	c := Config{AllowedPolicies: []string{"read"}, AllowedPolicyGlobs: []string{"item-*"}}
+	for name, want := range map[string]bool{"read": true, "item-a": true, "write": false, "other-item-a": false} {
+		if got := c.PolicyAllowed(name); got != want {
+			t.Errorf("PolicyAllowed(%q) = %v, want %v", name, got, want)
+		}
+	}
+	if (&Config{}).PolicyChecked() {
+		t.Error("with both lists empty the check is off")
+	}
+	if !(&Config{AllowedPolicyGlobs: []string{"item-*"}}).PolicyChecked() {
+		t.Error("globs alone turn the check on")
+	}
+}
+
+func TestLoadAcceptsPolicyGlobs(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "c.json")
+	if err := os.WriteFile(p, []byte(`{"openbao_addr":"https://v.example","allowed_policy_globs":["item-*"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(p)
+	if err != nil || len(cfg.AllowedPolicyGlobs) != 1 {
+		t.Fatalf("load: %v %v", err, cfg.AllowedPolicyGlobs)
+	}
+}
