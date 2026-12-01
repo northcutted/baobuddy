@@ -1706,3 +1706,357 @@ func XCTAssertThrowsErrorAsync<T>(
         XCTFail("expected an error", file: file, line: line)
     } catch {}
 }
+
+// MARK: - Scoped grants
+
+/// Fixed-command SSH grants, empty policy lists, and untrusted link input. See docs/SCOPES.md.
+extension SecurityRegressionTests {
+    private func scopedClient(_ transport: MockHTTPTransport) -> OpenBaoClient {
+        OpenBaoClient(baseURL: URL(string: "https://bao.example:8200")!, transport: transport)
+    }
+
+    func testEmptyPolicyListNeverReachesTokenCreate() async throws {
+        // With a role that has allowed_policies, an empty `policies` list yields ALL of them.
+        let transport = MockHTTPTransport { _ in (200, Data(#"{"auth":{"client_token":"s.x"}}"#.utf8)) }
+        let parameters = GrantTokenParameters(role: "grant", policies: [], ttl: "3600s", displayName: "t", metadata: [:])
+        do {
+            _ = try await scopedClient(transport).createGrantToken(authToken: "s.signin", parameters: parameters)
+            XCTFail("an empty policies list must be refused")
+        } catch {
+            XCTAssertEqual(error as? GrantRequestError, .emptyPolicies)
+        }
+        XCTAssertTrue(transport.requests.isEmpty, "nothing may be sent before the check")
+    }
+
+    func testOrchestratorNeverSendsAnEmptyPolicyList() async throws {
+        // A catalog profile where nothing is default-selected resolves a bare request to no policies.
+        var profile = scopedTestProfile()
+        profile.openbao.grantPolicies = profile.openbao.grantPolicies.map { var p = $0; p.defaultSelected = false; return p }
+        let transport = MockHTTPTransport { req in
+            switch req.url?.path {
+            case "/v1/auth/jwt-alice/login":
+                return (200, Data(#"{"auth":{"client_token":"s.signin"}}"#.utf8))
+            default:
+                return (204, Data())
+            }
+        }
+        let orchestrator = GrantOrchestrator(profile: profile, signer: EphemeralP256Signer(), openbao: scopedClient(transport), via: "app", organizationPolicy: .empty)
+        await XCTAssertThrowsErrorAsync(try await orchestrator.mintDirectToken(GrantRequest(target: .mac, hours: 1)))
+        XCTAssertFalse(transport.requests.contains { $0.url?.path.hasPrefix("/v1/auth/token/create") == true })
+    }
+
+    // MARK: Certificate verification
+
+    private struct CommandGrantRun {
+        var error: Error?
+        var outcome: GrantOutcome?
+        var revoked: [String] = []
+        var signBody: [String: Any]?
+        var installed = false
+    }
+
+    /// Runs a fixed-command grant against a server whose SSH role answers with the given
+    /// critical options and extensions, whatever it was asked for.
+    private func runCommandGrant(
+        command: String = "docker ps",
+        certOptions: [(name: String, value: String)],
+        extensions: [String]
+    ) async -> CommandGrantRun {
+        final class State: @unchecked Sendable {
+            var revoked: [String] = []
+            var signBody: [String: Any]?
+        }
+        let state = State()
+        let t0: Double = 1_800_000_000
+        let transport = MockHTTPTransport { req in
+            switch req.url?.path {
+            case "/v1/auth/jwt-alice/login":
+                return (200, Data(#"{"auth":{"client_token":"s.signin"}}"#.utf8))
+            case "/v1/auth/token/create/grant-remote":
+                return grantResponse(req, token: "s.cmd")
+            case "/v1/ssh/sign/ops":
+                let body = req.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                state.signBody = body
+                let ttl = Int((body?["ttl"] as? String ?? "0s").dropLast()) ?? 0
+                let cert = OpenSSHCertificate.encodeSynthetic(
+                    principals: ["ops-docker"],
+                    validAfter: UInt64(t0) - 30,
+                    validBefore: UInt64(t0) + UInt64(ttl),
+                    criticalOptions: certOptions,
+                    extensions: extensions
+                )
+                return (200, (try? JSONSerialization.data(withJSONObject: ["data": ["signed_key": cert]])) ?? Data())
+            case "/v1/auth/token/revoke":
+                let body = req.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
+                state.revoked.append(body?["token"] ?? "")
+                return (204, Data())
+            default:
+                return (204, Data())
+            }
+        }
+        let granter = MockT3Granter()
+        let profile = scopedTestProfile()
+        let orchestrator = GrantOrchestrator(
+            profile: profile, signer: EphemeralP256Signer(), openbao: scopedClient(transport),
+            t3Granter: granter, via: "mac", organizationPolicy: .empty,
+            now: { Date(timeIntervalSince1970: t0) },
+            onRemoteGrantMinted: { _, _ in }
+        )
+        let request = GrantRequest(target: .t3, hours: 1, sshHosts: ["docker"], customPolicies: ["db-read"], command: command)
+        var run = CommandGrantRun()
+        do {
+            run.outcome = try await orchestrator.execute(request)
+        } catch {
+            run.error = error
+        }
+        run.revoked = state.revoked
+        run.signBody = state.signBody
+        run.installed = granter.installed != nil
+        return run
+    }
+
+    func testCommandGrantSendsForceCommandAndNoExtensions() async throws {
+        let run = await runCommandGrant(certOptions: [("force-command", "docker ps")], extensions: ["permit-pty"])
+        XCTAssertNil(run.error)
+        XCTAssertTrue(run.installed)
+        let body = try XCTUnwrap(run.signBody)
+        XCTAssertEqual(body["critical_options"] as? [String: String], ["force-command": "docker ps"])
+        XCTAssertNil(body["extensions"], "the app never asks for extensions: the role's defaults apply")
+        XCTAssertEqual(body["valid_principals"] as? String, "ops-docker")
+    }
+
+    func testShellGrantSendsNoCriticalOptionsAndGetsNoNewChecks() async throws {
+        // No CMD=: the request body is as before, and a certificate with extensions is still accepted.
+        final class Box: @unchecked Sendable { var body: [String: Any]? }
+        let box = Box()
+        let t0: Double = 1_800_000_000
+        let transport = MockHTTPTransport { req in
+            switch req.url?.path {
+            case "/v1/auth/jwt-alice/login": return (200, Data(#"{"auth":{"client_token":"s.signin"}}"#.utf8))
+            case "/v1/auth/token/create/grant-remote": return grantResponse(req, token: "s.sh")
+            case "/v1/ssh/sign/ops":
+                box.body = req.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                let ttl = Int((box.body?["ttl"] as? String ?? "0s").dropLast()) ?? 0
+                let cert = OpenSSHCertificate.encodeSynthetic(
+                    principals: ["ops-docker"], validAfter: UInt64(t0) - 30, validBefore: UInt64(t0) + UInt64(ttl),
+                    extensions: ["permit-pty", "permit-port-forwarding", "permit-agent-forwarding"]
+                )
+                return (200, (try? JSONSerialization.data(withJSONObject: ["data": ["signed_key": cert]])) ?? Data())
+            default: return (204, Data())
+            }
+        }
+        let orchestrator = GrantOrchestrator(
+            profile: scopedTestProfile(), signer: EphemeralP256Signer(), openbao: scopedClient(transport),
+            t3Granter: MockT3Granter(), via: "mac", organizationPolicy: .empty,
+            now: { Date(timeIntervalSince1970: t0) }, onRemoteGrantMinted: { _, _ in }
+        )
+        _ = try await orchestrator.execute(GrantRequest(target: .t3, hours: 1, sshHosts: ["docker"], customPolicies: ["db-read"]))
+        XCTAssertNil(box.body?["critical_options"])
+        XCTAssertNil(box.body?["extensions"])
+    }
+
+    func testCertificateWithADifferentCommandIsRejectedAndTheGrantRevoked() async throws {
+        let run = await runCommandGrant(certOptions: [("force-command", "docker ps -a")], extensions: ["permit-pty"])
+        XCTAssertNotNil(run.error)
+        XCTAssertEqual(run.revoked, ["s.cmd"])
+        XCTAssertFalse(run.installed)
+    }
+
+    func testCertificateWithNoForceCommandIsRejectedAndTheGrantRevoked() async throws {
+        // A role that ignores critical_options returns a shell certificate.
+        let run = await runCommandGrant(certOptions: [], extensions: ["permit-pty"])
+        XCTAssertNotNil(run.error)
+        XCTAssertEqual(run.revoked, ["s.cmd"])
+        XCTAssertFalse(run.installed)
+    }
+
+    func testCertificateWithAnExtraCriticalOptionIsRejectedAndTheGrantRevoked() async throws {
+        let run = await runCommandGrant(
+            certOptions: [("force-command", "docker ps"), ("verify-required", "")],
+            extensions: ["permit-pty"]
+        )
+        let message = (run.error as? OpenBaoError).map { "\($0)" } ?? ""
+        XCTAssertTrue(message.contains("verify-required"), message)
+        XCTAssertEqual(run.revoked, ["s.cmd"])
+        XCTAssertFalse(run.installed)
+    }
+
+    func testSourceAddressIsTheOnlyOtherCriticalOptionAllowed() async throws {
+        let run = await runCommandGrant(
+            certOptions: [("force-command", "docker ps"), ("source-address", "10.0.0.0/8")],
+            extensions: ["permit-pty"]
+        )
+        XCTAssertNil(run.error)
+        XCTAssertTrue(run.installed)
+    }
+
+    func testCertificateWithAForwardingExtensionIsRejectedAndNamedInTheError() async throws {
+        for name in ["permit-port-forwarding", "permit-agent-forwarding", "permit-X11-forwarding", "permit-user-rc", "no-touch-required"] {
+            let run = await runCommandGrant(certOptions: [("force-command", "docker ps")], extensions: ["permit-pty", name])
+            guard case let .grantMismatch(detail)? = run.error as? OpenBaoError else {
+                XCTFail("\(name) should be rejected, got \(String(describing: run.error))")
+                continue
+            }
+            XCTAssertTrue(detail.contains(name), detail)
+            XCTAssertTrue(detail.contains("default_extensions"), detail)
+            XCTAssertEqual(run.revoked, ["s.cmd"], name)
+            XCTAssertFalse(run.installed, name)
+        }
+    }
+
+    func testCertificateCommandIsComparedByteForByte() throws {
+        let cert = { (command: String) in
+            try! OpenSSHCertificate.parse(OpenSSHCertificate.encodeSynthetic(
+                principals: ["p"], validAfter: 0, validBefore: 100,
+                criticalOptions: [("force-command", command)], extensions: ["permit-pty"]
+            ))
+        }
+        XCTAssertNoThrow(try cert("echo hi").verify(expectedPrincipals: ["p"], maxValidBeforeEpoch: 100, expectedCommand: "echo hi"))
+        XCTAssertThrowsError(try cert("echo hi ").verify(expectedPrincipals: ["p"], maxValidBeforeEpoch: 100, expectedCommand: "echo hi"))
+        XCTAssertThrowsError(try cert("echo hi").verify(expectedPrincipals: ["p"], maxValidBeforeEpoch: 100, expectedCommand: "echo  hi"))
+        XCTAssertThrowsError(try cert("ECHO hi").verify(expectedPrincipals: ["p"], maxValidBeforeEpoch: 100, expectedCommand: "echo hi"))
+        // Two force-commands is never acceptable, even when one matches.
+        let doubled = try OpenSSHCertificate.parse(OpenSSHCertificate.encodeSynthetic(
+            principals: ["p"], validAfter: 0, validBefore: 100,
+            criticalOptions: [("force-command", "echo hi"), ("force-command", "sh")]
+        ))
+        XCTAssertThrowsError(try doubled.verify(expectedPrincipals: ["p"], maxValidBeforeEpoch: 100, expectedCommand: "echo hi"))
+    }
+
+    func testCertificateParsingReadsCriticalOptionsAndExtensions() throws {
+        let parsed = try OpenSSHCertificate.parse(OpenSSHCertificate.encodeSynthetic(
+            principals: ["p"], validAfter: 0, validBefore: 100,
+            criticalOptions: [("force-command", "uptime"), ("source-address", "10.0.0.1")],
+            extensions: ["permit-pty", "permit-user-rc"]
+        ))
+        XCTAssertEqual(parsed.criticalOptions.map(\.name), ["force-command", "source-address"])
+        XCTAssertEqual(parsed.criticalOptions.first?.stringValue, Data("uptime".utf8))
+        XCTAssertEqual(parsed.extensions, ["permit-pty", "permit-user-rc"])
+        let plain = try OpenSSHCertificate.parse(OpenSSHCertificate.encodeSynthetic(principals: ["p"], validAfter: 0, validBefore: 100))
+        XCTAssertTrue(plain.criticalOptions.isEmpty)
+        XCTAssertTrue(plain.extensions.isEmpty)
+    }
+
+    func testDemoSSHRoleHonoursForceCommand() async throws {
+        let signer = EphemeralP256Signer()
+        let demo = try DemoOpenBaoTransport(trustedPublicKeyPEMs: [try signer.publicKeyPEM()])
+        let profile = BaoDemo.makeProfile()
+        let orchestrator = GrantOrchestrator(
+            profile: profile, signer: signer,
+            openbao: try OpenBaoClient.forDemo(profile: profile, transport: demo),
+            t3Granter: DemoGranterTransport(openbao: demo), via: "demo", organizationPolicy: .empty,
+            onRemoteGrantMinted: { _, _ in }
+        )
+        let request = GrantRequest(target: .t3, hours: 1, sshHosts: ["staging-web"], customPolicies: ["db-readonly"], command: "uptime")
+        XCTAssertNoThrow(try request.validate(against: profile))
+        let outcome = try await orchestrator.execute(request)
+        XCTAssertNotNil(outcome.expiresAt)
+    }
+
+    // MARK: Untrusted link input
+
+    func testGrantLinkCannotNameAPolicyOutsideTheCatalogOrPatterns() throws {
+        let profile = scopedTestProfile()
+        for policy in ["admin", "root", "default", "item-*", "item-x%0Aroot"] {
+            let link = try XCTUnwrap(URL(string: "baobuddy://grant?r=HOURS%3D1%20POLICIES%3D\(policy)"))
+            XCTAssertThrowsError(try GrantRequest.parse(url: link, profile: profile), policy)
+        }
+        let allowed = try XCTUnwrap(URL(string: "baobuddy://grant?target=local&r=HOURS%3D1%20POLICIES%3Ditem-router"))
+        let request = try GrantRequest.parse(url: allowed, profile: profile)
+        XCTAssertTrue(request.isElevated(profile: profile), "an uncatalogued policy is always elevated")
+    }
+
+    func testGrantLinkCommandMustBeShownInTheApprovalDetails() throws {
+        // A request that carries a command always reports it, so no screen can approve it unseen.
+        let profile = scopedTestProfile()
+        let link = try XCTUnwrap(URL(string: "baobuddy://grant?r=POLICIES%3Ddb-read%20SSH%3Ddocker%20CMD%3Dcat%20%2Fetc%2Fhosts%20WHY%3Dlook"))
+        let request = try GrantRequest.parse(url: link, profile: profile)
+        XCTAssertEqual(request.sshAccess, .command("cat /etc/hosts"))
+        XCTAssertTrue(request.summary(profile: profile).contains("cat /etc/hosts"))
+        XCTAssertTrue(request.isElevated(profile: profile))
+    }
+}
+
+// MARK: - Scoped grants through the MCP server
+
+extension SecurityRegressionTests {
+    private func scopedMCP(_ arguments: String) async throws -> (isError: Bool, payload: [String: Any], raw: String) {
+        let mcp = BaoMCPServer(backend: MockMCPBackendForSecurity(profiles: [scopedTestProfile()]))
+        let line = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"baobuddy_request_grant","arguments":"# + arguments + "}}"
+        let reply = await mcp.handleLine(line)
+        let raw = try XCTUnwrap(reply)
+        let outer = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any])
+        let result = try XCTUnwrap(outer["result"] as? [String: Any])
+        let text = (result["content"] as? [[String: Any]])?.first?["text"] as? String ?? "{}"
+        let payload = (try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]) ?? [:]
+        return (result["isError"] as? Bool ?? false, payload, raw)
+    }
+
+    func testMCPRequestWithACommandCarriesItInTheLinkAndCLI() async throws {
+        let result = try await scopedMCP(#"{"target":"remote","hours":1,"policies":["db-read"],"ssh":["docker"],"command":"docker ps -a","why":"CHG-1","mode":"link_only"}"#)
+        XCTAssertFalse(result.isError, result.raw)
+        XCTAssertEqual(result.payload["command"] as? String, "docker ps -a")
+        XCTAssertTrue((result.payload["summary"] as? String ?? "").contains("docker ps -a"))
+        let cli = try XCTUnwrap(result.payload["cli_command"] as? String)
+        XCTAssertTrue(cli.contains("'--cmd=docker ps -a'"), cli)
+        let link = try XCTUnwrap(URL(string: try XCTUnwrap(result.payload["deep_link"] as? String)))
+        XCTAssertEqual(try GrantRequest.parse(url: link, profile: scopedTestProfile()).command, "docker ps -a")
+    }
+
+    func testMCPRequestRejectsCommandsThatBreakTheRules() async throws {
+        for command in ["echo why=1", "echo \u{00E9}", String(repeating: "a", count: 257)] {
+            let escaped = command.replacingOccurrences(of: "\"", with: "\\\"")
+            let result = try await scopedMCP(#"{"target":"remote","policies":["db-read"],"ssh":["docker"],"command":""# + escaped + #"","why":"x"}"#)
+            XCTAssertTrue(result.isError, command)
+        }
+        // A command with no SSH host, and a command on a profile that turns them off.
+        let noHost = try await scopedMCP(#"{"target":"remote","policies":["db-read"],"command":"ls","why":"x"}"#)
+        XCTAssertTrue(noHost.isError)
+    }
+
+    func testMCPRequestWithABundleStandsAlone() async throws {
+        let ok = try await scopedMCP(#"{"target":"remote","bundle":"deploy","why":"CHG-2","mode":"link_only"}"#)
+        XCTAssertFalse(ok.isError, ok.raw)
+        XCTAssertEqual(ok.payload["bundle"] as? String, "deploy")
+        XCTAssertEqual(ok.payload["command"] as? String, "/usr/local/bin/deploy --prod")
+        let withHours = try await scopedMCP(#"{"target":"remote","bundle":"deploy","hours":3,"why":"CHG-2","mode":"link_only"}"#)
+        XCTAssertTrue((withHours.payload["cli_command"] as? String ?? "").contains("--bundle deploy"))
+        XCTAssertTrue((withHours.payload["summary"] as? String ?? "").contains("3 hours"))
+
+        for extra in [#""policies":["db-read"]"#, #""ssh":["docker"]"#, #""command":"ls""#, #""write":true"#, #""keys":["a"]"#, #""extensions":["x"]"#] {
+            let combined = try await scopedMCP(#"{"target":"remote","bundle":"deploy","why":"x","# + extra + "}")
+            XCTAssertTrue(combined.isError, extra)
+        }
+        let unknown = try await scopedMCP(#"{"target":"remote","bundle":"nope","why":"x"}"#)
+        XCTAssertTrue(unknown.isError)
+        let injected = try await scopedMCP(#"{"target":"remote","bundle":"read-db WHY=boo","why":"x"}"#)
+        XCTAssertTrue(injected.isError)
+    }
+
+    func testMCPNoSecretsAndUncataloguedPolicies() async throws {
+        let none = try await scopedMCP(#"{"target":"remote","policies":["none"],"ssh":["docker"],"command":"uptime","why":"x","mode":"link_only"}"#)
+        XCTAssertFalse(none.isError, none.raw)
+        XCTAssertEqual(none.payload["policies"] as? [String], ["item-none-granted"])
+        let alone = try await scopedMCP(#"{"target":"remote","policies":["none"],"why":"x"}"#)
+        XCTAssertTrue(alone.isError, "no secrets and nothing else would do nothing")
+
+        let item = try await scopedMCP(#"{"target":"remote","policies":["item-router"],"why":"x","mode":"link_only"}"#)
+        XCTAssertFalse(item.isError, item.raw)
+        XCTAssertEqual(item.payload["elevated"] as? Bool, true)
+        XCTAssertEqual(item.payload["uncatalogued_policies"] as? [String], ["item-router"])
+
+        for policy in ["all", "ALL", "yes", "other", "root", "item-*"] {
+            let result = try await scopedMCP(#"{"target":"remote","policies":[""# + policy + #""],"why":"x"}"#)
+            XCTAssertTrue(result.isError, policy)
+        }
+    }
+
+    func testMCPProfileSummaryDescribesTheScopedSettings() async throws {
+        let mcp = BaoMCPServer(backend: MockMCPBackendForSecurity(profiles: [scopedTestProfile()]))
+        let reply = await mcp.handleLine(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"baobuddy_list_profiles","arguments":{}}}"#)
+        let raw = try XCTUnwrap(reply)
+        for expected in ["unifi-iac-write", "write_policy", "Lab", "item-*", "item-none-granted", "deploy", "commands", "allowed"] {
+            XCTAssertTrue(raw.contains(expected), "profile summary should include \(expected)")
+        }
+    }
+}

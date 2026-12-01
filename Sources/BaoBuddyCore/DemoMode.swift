@@ -410,12 +410,19 @@ public final class DemoOpenBaoTransport: HTTPTransport, @unchecked Sendable {
         let ttlSeconds = parseDurationSeconds(ttlRaw) ?? 3600
         let nowEpoch = UInt64(max(0, Int64(floor(Date().timeIntervalSince1970))))
         let keyID = body?["key_id"] as? String ?? "baobuddy-demo"
+        // Like a real SSH role, the demo honours the critical options it is sent. A request with a
+        // `force-command` gets a certificate that carries it, plus the usual `permit-pty`.
+        let criticalOptions = (body?["critical_options"] as? [String: String] ?? [:])
+            .sorted { $0.key < $1.key }
+            .map { (name: $0.key, value: $0.value) }
         let cert = OpenSSHCertificate.encodeSynthetic(
             principals: principals.isEmpty ? ["ops"] : principals,
             validAfter: nowEpoch > 30 ? nowEpoch - 30 : 0,
             validBefore: nowEpoch + UInt64(max(1, ttlSeconds)),
             keyID: keyID,
-            comment: "baobuddy-demo"
+            comment: "baobuddy-demo",
+            criticalOptions: criticalOptions,
+            extensions: criticalOptions.isEmpty ? [] : ["permit-pty"]
         )
         return response(url: url, status: 200, json: [
             "data": [

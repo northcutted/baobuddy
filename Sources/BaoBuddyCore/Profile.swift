@@ -113,6 +113,14 @@ public struct BaoBuddyPolicy: Codable, Equatable, Identifiable, Sendable {
     public var description: String
     public var elevated: Bool
     public var defaultSelected: Bool
+    /// Plain text (at most 64 characters) the app groups entries by. Empty means ungrouped.
+    public var group: String
+    /// The policy that adds write access to the same thing. Empty means read is the only level.
+    /// "Read and write" puts BOTH `name` and `write` on the token.
+    public var write: String
+    /// Plain text (at most 256 characters) describing what the policy covers, such as
+    /// `lab/unifi-iac`. Display only: it is never used to build a request to the server.
+    public var path: String
 
     public var id: String { name }
 
@@ -127,6 +135,9 @@ public struct BaoBuddyPolicy: Codable, Equatable, Identifiable, Sendable {
         case description
         case elevated
         case defaultSelected = "default_selected"
+        case group
+        case write
+        case path
     }
 
     public init(
@@ -134,13 +145,19 @@ public struct BaoBuddyPolicy: Codable, Equatable, Identifiable, Sendable {
         label: String = "",
         description: String = "",
         elevated: Bool = false,
-        defaultSelected: Bool = false
+        defaultSelected: Bool = false,
+        group: String = "",
+        write: String = "",
+        path: String = ""
     ) {
         self.name = name
         self.label = label
         self.description = description
         self.elevated = elevated
         self.defaultSelected = defaultSelected
+        self.group = group
+        self.write = write
+        self.path = path
     }
 
     public init(from decoder: Decoder) throws {
@@ -150,6 +167,23 @@ public struct BaoBuddyPolicy: Codable, Equatable, Identifiable, Sendable {
         self.description = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
         self.elevated = try container.decodeIfPresent(Bool.self, forKey: .elevated) ?? false
         self.defaultSelected = try container.decodeIfPresent(Bool.self, forKey: .defaultSelected) ?? false
+        self.group = try container.decodeIfPresent(String.self, forKey: .group) ?? ""
+        self.write = try container.decodeIfPresent(String.self, forKey: .write) ?? ""
+        self.path = try container.decodeIfPresent(String.self, forKey: .path) ?? ""
+    }
+
+    /// The scoped-grant keys are written only when set, so a profile that doesn't use them
+    /// encodes exactly as before.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        try container.encode(label, forKey: .label)
+        try container.encode(description, forKey: .description)
+        try container.encode(elevated, forKey: .elevated)
+        try container.encode(defaultSelected, forKey: .defaultSelected)
+        if !group.isEmpty { try container.encode(group, forKey: .group) }
+        if !write.isEmpty { try container.encode(write, forKey: .write) }
+        if !path.isEmpty { try container.encode(path, forKey: .path) }
     }
 }
 
@@ -180,10 +214,33 @@ public struct BaoSSHHost: Codable, Equatable, Identifiable, Sendable {
 public struct BaoSSHConfig: Codable, Equatable, Sendable {
     public var role: String
     public var hosts: [BaoSSHHost]
+    /// Whether a request may carry a fixed command (`CMD=`). See `docs/SCOPES.md`.
+    public var commands: BaoSSHCommandMode
 
-    public init(role: String, hosts: [BaoSSHHost]) {
+    enum CodingKeys: String, CodingKey {
+        case role
+        case hosts
+        case commands
+    }
+
+    public init(role: String, hosts: [BaoSSHHost], commands: BaoSSHCommandMode = .allowed) {
         self.role = role
         self.hosts = hosts
+        self.commands = commands
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.role = try container.decode(String.self, forKey: .role)
+        self.hosts = try container.decode([BaoSSHHost].self, forKey: .hosts)
+        self.commands = try container.decodeIfPresent(BaoSSHCommandMode.self, forKey: .commands) ?? .allowed
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(role, forKey: .role)
+        try container.encode(hosts, forKey: .hosts)
+        if commands != .allowed { try container.encode(commands, forKey: .commands) }
     }
 }
 
@@ -272,6 +329,17 @@ public struct BaoOpenBaoConfig: Codable, Equatable, Sendable {
     /// permission set such as `github/token/push`). The server mints the token, so the App key
     /// never leaves OpenBao/Vault.
     public var githubTokenPath: String
+    /// Globs (`*` is the only wildcard) for policy names that aren't in the catalog but may still
+    /// be requested, such as `item-*` for per-secret policies a generator wrote. The server's
+    /// token role decides what is really allowed; a pattern only stops the app rejecting the name.
+    public var grantPolicyPatterns: [String]
+    /// Names a policy that grants nothing. `POLICIES=none` resolves to exactly this policy.
+    public var noSecretsPolicy: String
+    /// When non-empty (and the profile has a catalog), a 15-minute personal token carries
+    /// exactly these policies instead of the default-selected entries.
+    public var personalTokenPolicies: [String]
+    /// Named, pre-written scopes a request can expand with `BUNDLE=<id>`.
+    public var bundles: [BaoBundle]
 
     public var usesCustomPolicies: Bool {
         !grantPolicies.isEmpty
@@ -492,6 +560,10 @@ public struct BaoOpenBaoConfig: Codable, Equatable, Sendable {
         case ssh
         case githubAppItem = "github_app_item"
         case githubTokenPath = "github_token_path"
+        case grantPolicyPatterns = "grant_policy_patterns"
+        case noSecretsPolicy = "no_secrets_policy"
+        case personalTokenPolicies = "personal_token_policies"
+        case bundles
     }
 
     public init(
@@ -510,8 +582,16 @@ public struct BaoOpenBaoConfig: Codable, Equatable, Sendable {
         keys: [BaoKeyItem],
         ssh: BaoSSHConfig,
         githubAppItem: String,
-        githubTokenPath: String = ""
+        githubTokenPath: String = "",
+        grantPolicyPatterns: [String] = [],
+        noSecretsPolicy: String = "",
+        personalTokenPolicies: [String] = [],
+        bundles: [BaoBundle] = []
     ) {
+        self.grantPolicyPatterns = grantPolicyPatterns
+        self.noSecretsPolicy = noSecretsPolicy
+        self.personalTokenPolicies = personalTokenPolicies
+        self.bundles = bundles
         self.address = address
         self.namespace = namespace
         self.caPEM = caPEM
@@ -568,6 +648,10 @@ public struct BaoOpenBaoConfig: Codable, Equatable, Sendable {
         self.ssh = try container.decodeIfPresent(BaoSSHConfig.self, forKey: .ssh) ?? BaoSSHConfig(role: "", hosts: [])
         self.githubAppItem = try container.decodeIfPresent(String.self, forKey: .githubAppItem) ?? ""
         self.githubTokenPath = try container.decodeIfPresent(String.self, forKey: .githubTokenPath) ?? ""
+        self.grantPolicyPatterns = try container.decodeIfPresent([String].self, forKey: .grantPolicyPatterns) ?? []
+        self.noSecretsPolicy = try container.decodeIfPresent(String.self, forKey: .noSecretsPolicy) ?? ""
+        self.personalTokenPolicies = try container.decodeIfPresent([String].self, forKey: .personalTokenPolicies) ?? []
+        self.bundles = try container.decodeIfPresent([BaoBundle].self, forKey: .bundles) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -603,6 +687,18 @@ public struct BaoOpenBaoConfig: Codable, Equatable, Sendable {
         try container.encode(githubAppItem, forKey: .githubAppItem)
         if !githubTokenPath.isEmpty {
             try container.encode(githubTokenPath, forKey: .githubTokenPath)
+        }
+        if !grantPolicyPatterns.isEmpty {
+            try container.encode(grantPolicyPatterns, forKey: .grantPolicyPatterns)
+        }
+        if !noSecretsPolicy.isEmpty {
+            try container.encode(noSecretsPolicy, forKey: .noSecretsPolicy)
+        }
+        if !personalTokenPolicies.isEmpty {
+            try container.encode(personalTokenPolicies, forKey: .personalTokenPolicies)
+        }
+        if !bundles.isEmpty {
+            try container.encode(bundles, forKey: .bundles)
         }
     }
 }
