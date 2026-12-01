@@ -524,4 +524,31 @@ final class ScopedGrantsTests: XCTestCase {
         XCTAssertTrue(ScopedGrantRules.policyPattern("exact", matches: "exact"))
         XCTAssertFalse(ScopedGrantRules.policyPattern("exact", matches: "exactly"))
     }
+
+    // MARK: Demo
+
+    func testDemoProfileShowsTheScopedSettingsAndKeepsItsOldEntries() async throws {
+        for remote in [true, false] {
+            let profile = BaoDemo.makeProfile(remoteTarget: remote)
+            XCTAssertNoThrow(try profile.validate(requireHostKey: false, allowDemo: true), "remote: \(remote)")
+            XCTAssertEqual(profile.openbao.grantPolicies.map(\.name), ["db-readonly", "app-read", "k8s-deploy"])
+            XCTAssertEqual(profile.openbao.grantPolicies.first?.write, "db-readwrite")
+            XCTAssertFalse(profile.openbao.grantPolicies.map(\.group).contains(""))
+            XCTAssertEqual(profile.openbao.noSecretsPolicy, "demo-no-secrets")
+            XCTAssertEqual(profile.openbao.bundles.map(\.id), ["staging-check"])
+            XCTAssertEqual(profile.openbao.enabledExtensions.map(\.id), ["db-demo"])
+        }
+        let profile = BaoDemo.makeProfile()
+        let signer = EphemeralP256Signer(deviceName: "demo")
+        let demo = try DemoOpenBaoTransport(trustedPublicKeyPEMs: [try signer.publicKeyPEM()])
+        let orchestrator = GrantOrchestrator(
+            profile: profile, signer: signer, openbao: try OpenBaoClient.forDemo(profile: profile, transport: demo),
+            t3Granter: DemoGranterTransport(openbao: demo), via: "demo", organizationPolicy: .empty,
+            onRemoteGrantMinted: { _, _ in }
+        )
+        for text in ["BUNDLE=staging-check", "POLICIES=db-readonly,db-readwrite", "POLICIES=none SSH=staging-web CMD=uptime"] {
+            let request = try GrantRequest.parse(requestString: text, target: .t3, profile: profile)
+            _ = try await orchestrator.execute(request)
+        }
+    }
 }

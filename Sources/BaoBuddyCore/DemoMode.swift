@@ -73,21 +73,27 @@ public enum BaoDemo {
                         label: String(localized: "Database Read-Only", table: "BaoBuddyCore", comment: "Demo mode: display name of a sample OpenBao policy."),
                         description: String(localized: "Read-only access to staging database secrets", table: "BaoBuddyCore", comment: "Demo mode: description of a sample OpenBao policy."),
                         elevated: false,
-                        defaultSelected: true
+                        defaultSelected: true,
+                        group: String(localized: "Databases", table: "BaoBuddyCore", comment: "Demo mode: name of a group of sample OpenBao policies."),
+                        write: "db-readwrite",
+                        path: "staging/database"
                     ),
                     BaoBuddyPolicy(
                         name: "app-read",
                         label: String(localized: "App Secrets Read", table: "BaoBuddyCore", comment: "Demo mode: display name of a sample OpenBao policy."),
                         description: String(localized: "Read application runtime configuration", table: "BaoBuddyCore", comment: "Demo mode: description of a sample OpenBao policy."),
                         elevated: false,
-                        defaultSelected: false
+                        defaultSelected: false,
+                        group: String(localized: "Applications", table: "BaoBuddyCore", comment: "Demo mode: name of a group of sample OpenBao policies."),
+                        path: "staging/app"
                     ),
                     BaoBuddyPolicy(
                         name: "k8s-deploy",
                         label: String(localized: "Kubernetes Deploy", table: "BaoBuddyCore", comment: "Demo mode: display name of a sample OpenBao policy."),
                         description: String(localized: "Elevated deployment access to cluster namespaces", table: "BaoBuddyCore", comment: "Demo mode: description of a sample OpenBao policy."),
                         elevated: true,
-                        defaultSelected: false
+                        defaultSelected: false,
+                        group: String(localized: "Clusters", table: "BaoBuddyCore", comment: "Demo mode: name of a group of sample OpenBao policies.")
                     )
                 ],
                 extensions: [dbExt],
@@ -99,7 +105,16 @@ public enum BaoDemo {
                         ? [.init(name: "staging-web", user: "ops", principal: "ops-staging")]
                         : []
                 ),
-                githubAppItem: ""
+                githubAppItem: "",
+                noSecretsPolicy: "demo-no-secrets",
+                bundles: [
+                    BaoBundle(
+                        id: "staging-check",
+                        label: String(localized: "Staging check", table: "BaoBuddyCore", comment: "Demo mode: name of a sample bundle, a pre-written grant scope."),
+                        description: String(localized: "Read the app settings and check how long staging has been up", table: "BaoBuddyCore", comment: "Demo mode: description of a sample bundle, a pre-written grant scope."),
+                        request: remoteTarget ? "HOURS=1 POLICIES=app-read SSH=staging-web CMD=uptime" : "HOURS=1 POLICIES=app-read"
+                    )
+                ]
             ),
             t3Granter: target
         )

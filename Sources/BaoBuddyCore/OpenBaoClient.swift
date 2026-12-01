@@ -565,6 +565,11 @@ public struct OpenBaoClient: Sendable {
         return try await execute(req)
     }
 
+    internal func delete(path: String, token: String) async throws {
+        let req = makeRequest(path: path, method: "DELETE", token: token, jsonContent: false)
+        _ = try await execute(req)
+    }
+
     internal func post<T: Encodable>(path: String, token: String?, body: T) async throws -> [String: Any] {
         var req = makeRequest(path: path, method: "POST", token: token, jsonContent: true)
         req.httpBody = try JSONEncoder().encode(body)
