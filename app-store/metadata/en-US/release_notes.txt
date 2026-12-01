@@ -1,4 +1,4 @@
-Initial public beta (v0.1.0):
+Initial public beta (v1.0.0):
 • Hardware-backed Secure Enclave ES256 JWT authentication for OpenBao and Vault servers
 • Built-in Demo Mode ("Try Demo") for instant offline walkthroughs without a server
 • Dynamic policy approval sheets, credential extensions, QR pairing, and Live Activity countdowns

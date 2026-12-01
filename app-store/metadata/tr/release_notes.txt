@@ -1,4 +1,4 @@
-İlk herkese açık beta (v0.1.0):
+İlk herkese açık beta (v1.0.0):
 • OpenBao ve Vault sunucuları için donanım destekli Secure Enclave ES256 JWT kimlik doğrulaması
 • Sunucu gerektirmeden anında çevrimdışı keşif için yerleşik Demo Modu ("Demoyu Dene")
 • Dinamik ilke onay sayfaları, kimlik bilgisi uzantıları, QR ile eşleme ve Canlı Etkinlik geri sayımları

@@ -1,4 +1,4 @@
-Primera beta pública (v0.1.0):
+Primera beta pública (v1.0.0):
 • Autenticación JWT ES256 respaldada por el Secure Enclave para servidores OpenBao y Vault
 • Modo demo integrado (“Probar la demo”) para recorridos al instante, sin conexión y sin servidor
 • Hojas de aprobación dinámicas de políticas, extensiones de credenciales, vinculación por QR y cuentas regresivas en Actividades en tiempo real

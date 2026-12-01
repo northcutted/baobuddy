@@ -10,7 +10,7 @@ this repository.
 | Decision | Choice |
 | --- | --- |
 | App Review access | Built-in demo mode (no hosted server) |
-| First version | 0.1.0, labeled beta |
+| First version | iOS app 1.0.0 (the release tooling numbers a first release 1.0.0); Mac helper and receiver 0.1.0. Labeled beta |
 | App Store vs. HN timing | Independent: post to HN when Homebrew and TestFlight work; App Store release whenever review passes |
 | iPad | Open. Recommendation: drop iPad for 0.1 (iPhone only) to avoid iPad screenshots and layout review |
 | Price | Free |
@@ -39,7 +39,7 @@ provisioning profile is downloaded.
 
 ## Phase 1: Hygiene and docs (Code)
 
-- [x] Set version 0.1.0 in the iOS project, `MacHelper/Info.plist`, and the receiver Makefile.
+- [x] Set version 0.1.0 in `MacHelper/Info.plist` and the receiver Makefile, and 1.0.0 in the iOS project.
 - [x] Privacy manifest: declare `NSPrivacyAccessedAPICategoryUserDefaults` (`CA92.1`) for the app
       and the Live Activity extension if it reads defaults.
 - [x] Remove leftovers: default policy names `lab-read`/`lab-write`, `192.168.1.5` placeholder,
@@ -126,7 +126,7 @@ a clean user account.
 - [ ] Commit the rendered `baobuddy.rb` to `homebrew-tap`.
 - [ ] iOS: run **Release** → *Upload to TestFlight* with a green **Release Prep** run; after
       checking the build, submit for App Review with the demo-mode notes. (The iOS release is
-      tagged `v0.1.0` by the publisher App.)
+      tagged `v1.0.0` by the publisher App.)
 
 **Done when** Homebrew install works from a clean machine and TestFlight is live.
 
