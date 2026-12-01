@@ -33,6 +33,9 @@ const (
 	lockFileName          = ".lock"
 	stateFileName         = ".grant.json"
 	artifactsDirName      = "artifacts"
+
+	revokedMessage = "Revoked the grant at OpenBao and removed local credentials."
+	noGrantMessage = "No grant was installed. Removed any leftover local files."
 )
 
 // Artifact represents a workflow-agnostic named credential file delivered alongside a grant.
@@ -79,6 +82,8 @@ type Receiver struct {
 	Exporter *otel.Exporter
 	Warn     func(string)
 	Now      func() time.Time
+	// storeTimeout overrides the per-invocation store command timeout in tests.
+	storeTimeout time.Duration
 }
 
 // New builds a Receiver from validated Config.
@@ -99,6 +104,7 @@ func New(cfg config.Config, client OpenBaoClient, exporter *otel.Exporter) *Rece
 // It verifies the token against OpenBao, writes every file, and only then installs the token and
 // revokes the one it replaces. A pre-commit failure rolls back the prior grant,
 // retaining the journal for retry if a destination is still unavailable.
+// In external store mode the verified grant goes to the store command instead.
 func (r *Receiver) Install(ctx context.Context, stdin io.Reader) (string, error) {
 	rawInput, err := io.ReadAll(io.LimitReader(stdin, maxPayloadBytes+1))
 	if err != nil {
@@ -144,6 +150,11 @@ func (r *Receiver) Install(ctx context.Context, stdin io.Reader) (string, error)
 	if pushToken != "" && !isValidPushTokenLine(pushToken) {
 		return "", r.reject(ctx, "invalid push token format", "invalid push token format (expected '<epoch> <token>')")
 	}
+	if r.externalStore() && (sshCert != "" || pushToken != "") {
+		const refusal = "this receiver keeps credentials in an external store and accepts a token and extension credentials only"
+		r.emit(ctx, otel.Event{Action: "install", Outcome: "rejected", Error: refusal})
+		return "", errors.New(refusal)
+	}
 
 	info, err := r.Client.LookupSelf(ctx, token)
 	if err != nil {
@@ -158,6 +169,9 @@ func (r *Receiver) Install(ctx context.Context, stdin io.Reader) (string, error)
 		return "", err
 	}
 	defer unlock()
+	if r.externalStore() {
+		return r.installExternal(ctx, token, artifacts, info)
+	}
 
 	now := r.Now()
 	tokenExpiry := now.Add(time.Duration(info.TTLSeconds) * time.Second).Unix()
@@ -183,19 +197,39 @@ func (r *Receiver) Install(ctx context.Context, stdin io.Reader) (string, error)
 	}
 
 	policies := filterDefaultPolicy(info.Policies)
-	message := fmt.Sprintf("Granted until %s (%s)", time.Unix(tokenExpiry, 0).UTC().Format(time.RFC3339), strings.Join(policies, ", "))
+	message := grantedMessage(tokenExpiry, policies)
 
 	if cleanupErr != nil {
 		message += fmt.Sprintf(". Warning: committed grant; local transaction cleanup requires retry (%v)", cleanupErr)
 	}
 
 	if oldToken != "" && oldToken != token {
-		if err := r.Client.RevokeSelf(ctx, oldToken); err != nil && !errors.Is(err, openbao.ErrInvalidToken) {
-			r.emit(ctx, otel.Event{Action: "revoke_previous", Outcome: "failed", Error: err.Error()})
-			message += fmt.Sprintf(". Warning: the previous grant could not be revoked at OpenBao (%v); it stays valid until it expires", err)
-		}
+		message += r.revokePrevious(ctx, oldToken)
 	}
 
+	r.emitInstalled(ctx, info, policies)
+	r.writeProm(true, info.TTLSeconds, sshCert != "", pushToken != "")
+	return message, nil
+}
+
+func grantedMessage(expiry int64, policies []string) string {
+	return fmt.Sprintf("Granted until %s (%s)", time.Unix(expiry, 0).UTC().Format(time.RFC3339), strings.Join(policies, ", "))
+}
+
+// revokePrevious revokes a replaced grant and returns the warning to append if that fails.
+func (r *Receiver) revokePrevious(ctx context.Context, oldToken string) string {
+	if err := r.Client.RevokeSelf(ctx, oldToken); err != nil && !errors.Is(err, openbao.ErrInvalidToken) {
+		return r.previousRevokeFailed(ctx, err)
+	}
+	return ""
+}
+
+func (r *Receiver) previousRevokeFailed(ctx context.Context, err error) string {
+	r.emit(ctx, otel.Event{Action: "revoke_previous", Outcome: "failed", Error: err.Error()})
+	return fmt.Sprintf(". Warning: the previous grant could not be revoked at OpenBao (%v); it stays valid until it expires", err)
+}
+
+func (r *Receiver) emitInstalled(ctx context.Context, info openbao.TokenInfo, policies []string) {
 	r.emit(ctx, otel.Event{
 		Action:     "install",
 		Outcome:    "ok",
@@ -206,8 +240,16 @@ func (r *Receiver) Install(ctx context.Context, stdin io.Reader) (string, error)
 		TTLSeconds: info.TTLSeconds,
 		Why:        info.Meta["why"],
 	})
-	r.writeProm(true, info.TTLSeconds, sshCert != "", pushToken != "")
-	return message, nil
+}
+
+// activeSecretsLine is the status line for a token OpenBao reports as live.
+func activeSecretsLine(info openbao.TokenInfo) string {
+	policies := filterDefaultPolicy(info.Policies)
+	detail := fmt.Sprintf("active (%s left; %s)", formatDuration(info.TTLSeconds), strings.Join(policies, ", "))
+	if why := strings.TrimSpace(info.Meta["why"]); why != "" && why != "none given" {
+		detail += " — " + why
+	}
+	return "Secrets: " + detail
 }
 
 // checkToken enforces the receiver's acceptance rules on OpenBao's own view of the token.
@@ -281,6 +323,9 @@ func (r *Receiver) Status(ctx context.Context) (string, error) {
 		return "", err
 	}
 	defer unlock()
+	if r.externalStore() {
+		return r.statusExternal(ctx)
+	}
 
 	now := r.Now()
 	state, stateExists, stateErr := r.readState()
@@ -343,12 +388,7 @@ func (r *Receiver) Status(ctx context.Context) (string, error) {
 			tokenActive = true
 			ttlSeconds = info.TTLSeconds
 			allowArtifactSweep = stateMatchesToken
-			policies := filterDefaultPolicy(info.Policies)
-			detail := fmt.Sprintf("active (%s left; %s)", formatDuration(info.TTLSeconds), strings.Join(policies, ", "))
-			if why := strings.TrimSpace(info.Meta["why"]); why != "" && why != "none given" {
-				detail += " — " + why
-			}
-			lines = append(lines, "Secrets: "+detail)
+			lines = append(lines, activeSecretsLine(info))
 			if stateErr != nil {
 				localErrs = append(localErrs, stateErr)
 			}
@@ -470,6 +510,9 @@ func (r *Receiver) Revoke(ctx context.Context) (string, error) {
 		return "", err
 	}
 	defer unlock()
+	if r.externalStore() {
+		return r.revokeExternal(ctx)
+	}
 
 	state, stateExists, stateErr := r.readState()
 	files := grantFiles{r, state.Parents, backupErr}
@@ -496,11 +539,11 @@ func (r *Receiver) Revoke(ctx context.Context) (string, error) {
 		if stateExists && state.RevokedTokenSHA256 != "" {
 			r.emit(ctx, otel.Event{Action: "revoke", Outcome: "ok", Namespace: r.Cfg.Namespace})
 			r.writeProm(false, 0, false, false)
-			return "Revoked the grant at OpenBao and removed local credentials.", nil
+			return revokedMessage, nil
 		}
 		r.emit(ctx, otel.Event{Action: "revoke", Outcome: "no_grant", Namespace: r.Cfg.Namespace})
 		r.writeProm(false, 0, false, false)
-		return "No grant was installed. Removed any leftover local files.", nil
+		return noGrantMessage, nil
 	}
 
 	// Same-grant retry when remote revocation/invalidation was already confirmed on a prior run.
@@ -511,7 +554,7 @@ func (r *Receiver) Revoke(ctx context.Context) (string, error) {
 		}
 		r.emit(ctx, otel.Event{Action: "revoke", Outcome: "ok", Namespace: r.Cfg.Namespace})
 		r.writeProm(false, 0, false, false)
-		return "Revoked the grant at OpenBao and removed local credentials.", nil
+		return revokedMessage, nil
 	}
 
 	// Remove secondary credential copies (SSH cert, push token, artifacts) that cannot be revoked
@@ -596,7 +639,7 @@ func (r *Receiver) Revoke(ctx context.Context) (string, error) {
 			r.emit(ctx, otel.Event{Action: "revoke", Outcome: "ok", Namespace: r.Cfg.Namespace})
 			r.writeProm(false, 0, false, false)
 			if confirmedByOpenBao {
-				return "Revoked the grant at OpenBao and removed local credentials.", nil
+				return revokedMessage, nil
 			}
 			return "Grant expired locally (OpenBao denied revoke-self) and removed local credentials.", nil
 		}
@@ -634,6 +677,9 @@ func (r *Receiver) PubKey() (string, error) {
 
 // Cleanup removes expired or revoked grant files (intended for a periodic systemd timer or cron).
 func (r *Receiver) Cleanup(ctx context.Context) error {
+	if r.externalStore() {
+		return r.cleanupExternal(ctx)
+	}
 	_, err := r.Status(ctx)
 	return err
 }
@@ -660,7 +706,14 @@ func (r *Receiver) Doctor(ctx context.Context) (string, error) {
 			_ = os.Remove(probe.Name())
 		}
 	}
-	fmt.Fprintf(&b, "File mode: %#o\n", uint32(r.Cfg.FileMode))
+	if r.externalStore() {
+		fmt.Fprintf(&b, "Credential store: %s (external command)\n", r.Cfg.CredentialStoreCommand[0])
+		if _, err := r.storeGet(ctx); err != nil {
+			problems = append(problems, err.Error())
+		}
+	} else {
+		fmt.Fprintf(&b, "File mode: %#o\n", uint32(r.Cfg.FileMode))
+	}
 
 	version, sealed, err := r.Client.CheckHealth(ctx)
 	if err != nil {
@@ -718,6 +771,9 @@ func (r *Receiver) lock(ctx context.Context, deferredCleanup *error) (func(), er
 			unlock := func() {
 				_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 				_ = f.Close()
+			}
+			if r.externalStore() {
+				return unlock, nil // there is no install journal to recover
 			}
 			if err := r.recoverInstall(); err != nil {
 				var backupErr *backupCleanupError

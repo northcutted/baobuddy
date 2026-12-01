@@ -70,3 +70,63 @@ func TestEndpointDiagnosticsOmitPrivateComponents(t *testing.T) {
 		t.Errorf("diagnostic origin = %q", got)
 	}
 }
+
+func TestCredentialStoreCommand(t *testing.T) {
+	valid := Config{OpenBaoAddr: "https://vault.example", CredentialStoreCommand: []string{"/opt/store", "--keychain"}}
+	valid.ApplyDefaults()
+	if err := valid.Validate(); err != nil {
+		t.Fatalf("valid store command rejected: %v", err)
+	}
+	if valid.TokenPath != "" || valid.SSHCertPath != "" || valid.PushTokenPath != "" || valid.StateDir != "/run/baobuddy" {
+		t.Fatalf("unexpected defaults: %+v", valid)
+	}
+
+	for _, argv := range [][]string{nil, {}} {
+		c := Config{OpenBaoAddr: "https://vault.example", TokenPath: "/srv/token", CredentialStoreCommand: argv}
+		c.ApplyDefaults()
+		if err := c.Validate(); err != nil || c.SSHCertPath == "" || c.PushTokenPath == "" {
+			t.Errorf("unset store command %v must keep file mode: %v", argv, err)
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		mutate func(*Config)
+		want   string
+	}{
+		"empty program":    {func(c *Config) { c.CredentialStoreCommand = []string{""} }, "element 0 is empty"},
+		"empty argument":   {func(c *Config) { c.CredentialStoreCommand = []string{"/opt/store", ""} }, "element 1 is empty"},
+		"relative program": {func(c *Config) { c.CredentialStoreCommand = []string{"store"} }, "absolute path"},
+		"relative path":    {func(c *Config) { c.CredentialStoreCommand = []string{"./store"} }, "absolute path"},
+		"token_path":       {func(c *Config) { c.TokenPath = "/run/baobuddy/token" }, "token_path can't be combined"},
+		"ssh_cert_path":    {func(c *Config) { c.SSHCertPath = "/srv/cert" }, "ssh_cert_path can't be combined"},
+		"push_token_path":  {func(c *Config) { c.PushTokenPath = "/srv/push" }, "push_token_path can't be combined"},
+		"ssh_pubkey_path":  {func(c *Config) { c.SSHPubKeyPath = "/srv/key.pub" }, "ssh_pubkey_path can't be combined"},
+		"file_owner_gid":   {func(c *Config) { c.FileOwnerGID = 20 }, "file_owner_gid can't be combined"},
+	} {
+		c := Config{OpenBaoAddr: "https://vault.example", CredentialStoreCommand: []string{"/opt/store"}}
+		tc.mutate(&c)
+		c.ApplyDefaults()
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: want %q, got %v", name, tc.want, err)
+		}
+	}
+}
+
+// Load must tell an explicitly set path from a default.
+func TestLoadCredentialStoreCommand(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "c.json")
+	for body, ok := range map[string]bool{
+		`{"openbao_addr":"https://v.example","credential_store_command":["/opt/store"],"file_owner_gid":0}`:           true,
+		`{"openbao_addr":"https://v.example","credential_store_command":["/opt/store"],"state_dir":"/srv/bao"}`:       true,
+		`{"openbao_addr":"https://v.example","credential_store_command":["/opt/store"],"token_path":"/srv/token"}`:    false,
+		`{"openbao_addr":"https://v.example","credential_store_command":["/opt/store"],"state_dir":"relative/state"}`: false,
+		`{"openbao_addr":"https://v.example","credential_store_command":"/opt/store"}`:                                false,
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); (err == nil) != ok {
+			t.Errorf("%s: %v", body, err)
+		}
+	}
+}

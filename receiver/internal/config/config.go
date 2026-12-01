@@ -60,6 +60,9 @@ type Config struct {
 	PushTokenPath string `json:"push_token_path,omitempty"`
 	// Optional command executed by `tasks` to list active workloads (one per line).
 	TasksCommand []string `json:"tasks_command,omitempty"`
+	// Optional command that keeps the grant instead of grant files (external store mode).
+	// It is run without a shell; element 0 is an absolute path.
+	CredentialStoreCommand []string `json:"credential_store_command,omitempty"`
 	// Optional file group (GID) for grant files, for sharing with a workload user through 0640.
 	// The receiver user must be a member of that group.
 	FileOwnerGID int `json:"file_owner_gid,omitempty"`
@@ -112,14 +115,18 @@ func (c *Config) ApplyDefaults() {
 	if c.StateDir == "" {
 		c.StateDir = "/run/baobuddy"
 	}
-	if c.TokenPath == "" {
-		c.TokenPath = filepath.Join(c.StateDir, "token")
-	}
-	if c.SSHCertPath == "" {
-		c.SSHCertPath = filepath.Join(c.StateDir, "ssh-cert.pub")
-	}
-	if c.PushTokenPath == "" {
-		c.PushTokenPath = filepath.Join(c.StateDir, "push-token")
+	// An external store has no grant files. Leaving their paths empty lets Validate
+	// tell that a path was set explicitly.
+	if len(c.CredentialStoreCommand) == 0 {
+		if c.TokenPath == "" {
+			c.TokenPath = filepath.Join(c.StateDir, "token")
+		}
+		if c.SSHCertPath == "" {
+			c.SSHCertPath = filepath.Join(c.StateDir, "ssh-cert.pub")
+		}
+		if c.PushTokenPath == "" {
+			c.PushTokenPath = filepath.Join(c.StateDir, "push-token")
+		}
 	}
 	if c.FileMode == 0 {
 		c.FileMode = 0o600
@@ -148,7 +155,39 @@ func (c *Config) Validate() error {
 	if c.StateDir == "" || !filepath.IsAbs(c.StateDir) {
 		return fmt.Errorf("state_dir must be an absolute path")
 	}
+	if err := c.validateCredentialStore(); err != nil {
+		return err
+	}
 	return c.FileMode.Validate()
+}
+
+func (c *Config) validateCredentialStore() error {
+	if len(c.CredentialStoreCommand) == 0 {
+		return nil
+	}
+	for i, arg := range c.CredentialStoreCommand {
+		if arg == "" {
+			return fmt.Errorf("credential_store_command element %d is empty", i)
+		}
+	}
+	if !filepath.IsAbs(c.CredentialStoreCommand[0]) {
+		return fmt.Errorf("credential_store_command must start with an absolute path")
+	}
+	for _, conflict := range []struct {
+		key string
+		set bool
+	}{
+		{"token_path", c.TokenPath != ""},
+		{"ssh_cert_path", c.SSHCertPath != ""},
+		{"push_token_path", c.PushTokenPath != ""},
+		{"ssh_pubkey_path", c.SSHPubKeyPath != ""},
+		{"file_owner_gid", c.FileOwnerGID != 0},
+	} {
+		if conflict.set {
+			return fmt.Errorf("%s can't be combined with credential_store_command", conflict.key)
+		}
+	}
+	return nil
 }
 
 // Validate limits shared credentials to read-only group access.

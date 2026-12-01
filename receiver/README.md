@@ -167,6 +167,72 @@ Use receiver-owned directories, or root-owned directories that grant write acces
 
 Earlier builds accepted `0620` and `0660`. Change either setting to `0600` or `0640` before upgrading. If workloads could write an existing token or grant record, revoke the original grant by its OpenBao accessor and retire the old delivery files before installing a fresh grant. Changing the mode alone cannot establish who last wrote the file.
 
+## Keep credentials in an external store
+
+By default the receiver writes the grant to files. Set `credential_store_command` when the grant belongs in storage that the receiver can't write itself, such as a keychain. The receiver then passes the grant to your command and writes no grant files. The BaoBuddy Mac app uses this to keep delivered grants in the Keychain.
+
+The value is the command and its arguments as an array of strings. The first element must be an absolute path.
+
+```json
+"credential_store_command": ["/usr/local/libexec/baobuddy-store"]
+```
+
+You can't combine it with `token_path`, `ssh_cert_path`, `push_token_path`, `ssh_pubkey_path`, or a non-zero `file_owner_gid`. The receiver still uses `state_dir` for its lock, with the same ownership requirements. Without `ssh_pubkey_path`, `pubkey` returns an error. Revoke the active grant before switching a host between files and an external store, because the receiver doesn't move or remove a grant kept the other way.
+
+An external store holds a token and extension credentials. The receiver refuses an install that carries `ssh_cert` or `push_token`, before it contacts your server or runs the command. Turn off SSH certificate and push token delivery for this host.
+
+### The store command
+
+The receiver runs the command directly, without a shell, once for each operation. It writes one JSON object and a newline to standard input, then closes it. The command writes one JSON object to standard output and exits with status 0. Secrets are passed only through these two pipes, never in arguments or environment variables. The command inherits the receiver's environment. `version` is `1`.
+
+`put` replaces the stored token and the whole set of extension credentials. `expires_at` is a Unix time no later than the token's expiry, or `0` if the credential has no expiry of its own. The command removes each credential when its own expiry passes.
+
+```json
+{"version":1,"op":"put","token":"<token>","artifacts":[{"name":"<name>","content":"<content>","expires_at":0}]}
+```
+
+Respond with the token this call replaced, or an empty string. The receiver revokes a replaced token that differs from the new one. If that revocation fails, the install succeeds with a warning.
+
+```json
+{"previous_token":""}
+```
+
+`get` reports what is stored. An empty `token` means nothing is stored.
+
+```json
+{"version":1,"op":"get"}
+```
+
+```json
+{"token":"<token>","artifacts":["<name>"]}
+```
+
+`delete` removes the token and its extension credentials, but only if the stored token equals the one in the request. If nothing is stored, or the stored token is different, change nothing and still report success.
+
+```json
+{"version":1,"op":"delete","token":"<token>"}
+```
+
+```json
+{}
+```
+
+`status` and `cleanup` delete the stored grant only when your server reports that the token is invalid. `revoke` deletes it only after your server confirms that the token is revoked or invalid. Otherwise the grant stays stored so you can retry. `status` always reports no SSH certificate and no push token. `doctor` runs `get` once to check the command.
+
+### Store failures
+
+Each run has 10 seconds, within the receiver's 20-second command budget. On timeout the receiver kills the command's process group. An operation fails on any of these:
+
+- the command can't be run, or exits with a non-zero status
+- the run times out
+- the response isn't a single JSON object, or has a field not shown above
+- standard output exceeds 64 KiB
+- `get` returns a malformed token
+
+The error includes the first line the command wrote to standard error, from at most the first 4 KiB, with control characters removed. It never includes standard output. Don't write secrets to standard error: this line can reach the SSH client and your logs. The receiver drops the line if it contains the token sent in the request, but it can't recognize other secrets.
+
+Apply `put` completely or not at all, so a failed `put` leaves the previous grant in place. When `put` fails, the install fails and the approving device revokes the new token. If the command times out after it has already stored the grant, the next `status` or `cleanup` deletes the revoked token. The receiver never learns which token that `put` replaced, so a replaced grant stays valid until it expires or you revoke it.
+
 ## Verify a release binary
 
 Receiver releases carry five builds: Linux and macOS for amd64 and arm64, and FreeBSD for amd64. In an empty directory, set the version to a published `receiver-v*` tag’s numeric version and select the asset for your host. This example verifies and installs Linux amd64.
@@ -211,6 +277,7 @@ The configuration is a JSON file, read from `/etc/baobuddy/receiver.json` unless
 | `allowed_policies` | If set, every policy on an installed token, other than `default`, must be in this list | Not set |
 | `required_meta` | If set, the token’s metadata must contain each of these pairs | Not set |
 | `tasks_command` | Command run by `tasks` to list active workloads, one per line | None |
+| `credential_store_command` | Command and arguments that keep the grant instead of files. See [Keep credentials in an external store](#keep-credentials-in-an-external-store). | None |
 | `service_name` | Name reported in logs and telemetry | `baobuddy-receiver` |
 | `audit_log_path` | File for structured JSON audit log lines | None |
 | `metrics_file_path` | Prometheus textfile collector path | None |
