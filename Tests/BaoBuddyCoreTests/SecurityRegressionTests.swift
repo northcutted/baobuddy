@@ -1494,7 +1494,11 @@ final class SecurityRegressionTests: XCTestCase {
 
         let exportRange = output.range(of: "bao-buddy export-profile")
         let iphoneKeyRange = output.range(of: "Hardware Approval Key")
-        let deviceAddRange = output.range(of: "pbpaste | bao-buddy device add")
+        // The key reaches the Mac inside the iPhone's command or as a file, never through `pbpaste`:
+        // copying a command to the clipboard replaces the key that command would read from it.
+        XCTAssertFalse(output.contains("pbpaste"), output)
+        XCTAssertTrue(output.contains("--file iphone-public.pem"), output)
+        let deviceAddRange = output.range(of: "bao-buddy device add")
         XCTAssertNotNil(exportRange, output)
         XCTAssertNotNil(iphoneKeyRange, output)
         XCTAssertNotNil(deviceAddRange, output)

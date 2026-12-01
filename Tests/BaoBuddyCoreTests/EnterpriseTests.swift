@@ -190,4 +190,35 @@ final class EnterpriseTests: XCTestCase {
         XCTAssertEqual(decoded.openbao.mtlsClientIdentity, "alice.vault.corp.example")
         XCTAssertEqual(decoded.openbao.auditPolicy, full.openbao.auditPolicy)
     }
+
+    // The iPhone's copy button gives one command that carries the key. The old one read the key
+    // from the clipboard, which copying the command had just replaced.
+    func testDeviceRegistrationCommandCarriesTheKey() {
+        let command = BaoServerAdmin.renderDeviceRegistrationCommand(
+            address: "https://vault.corp.example:8200",
+            namespace: "admin/prod",
+            mount: "jwt-alice",
+            pem: "-----BEGIN PUBLIC KEY-----\nMFkwEwYH\n-----END PUBLIC KEY-----\n"
+        )
+        XCTAssertEqual(command, """
+        bao-buddy device add --addr https://vault.corp.example:8200 --namespace admin/prod --mount jwt-alice <<'PEM'
+        -----BEGIN PUBLIC KEY-----
+        MFkwEwYH
+        -----END PUBLIC KEY-----
+        PEM
+        """)
+        XCTAssertFalse(command.contains("pbpaste"))
+        // The phone can't name a certificate file on the Mac; the CLI takes it from the saved profile.
+        XCTAssertFalse(command.contains("--cacert"))
+    }
+
+    func testSavedConnectionMatchesTheSameServerAndNamespaceOnly() {
+        let saved = makeProfile(namespace: "admin/prod", caPEM: "pinned")
+        XCTAssertEqual(
+            BaoServerAdmin.savedConnection(for: "HTTPS://Vault.Corp.Example:8200/", namespace: "admin/prod", in: [saved])?.id,
+            saved.id
+        )
+        XCTAssertNil(BaoServerAdmin.savedConnection(for: "https://vault.corp.example:8200", namespace: "", in: [saved]))
+        XCTAssertNil(BaoServerAdmin.savedConnection(for: "https://other.example:8200", namespace: "admin/prod", in: [saved]))
+    }
 }

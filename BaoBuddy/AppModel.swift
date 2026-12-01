@@ -876,6 +876,18 @@ final class AppModel {
 
     /// Manual server setup matching what `bao-buddy server-setup` writes. Use one mount per person:
     /// every key on a mount can sign in as that mount's subject.
+    /// The Terminal command that registers this device's key in one paste: the key is inside it.
+    func deviceRegistrationCommand() -> String {
+        let config = profile?.openbao
+        return BaoServerAdmin.renderDeviceRegistrationCommand(
+            address: config?.address ?? "",
+            namespace: config?.namespace ?? "",
+            mtlsClientIdentity: config?.mtlsClientIdentity ?? "",
+            mount: config?.jwtAuth.mount ?? "jwt-user",
+            pem: devicePublicKeyPEM
+        )
+    }
+
     func openBaoSetupSnippet() -> String {
         let subject = profile?.openbao.jwtAuth.subject.isEmpty == false ? (profile?.openbao.jwtAuth.subject ?? "user") : "user"
         let mount = profile?.openbao.jwtAuth.mount ?? BaoServerAdmin.defaultMount(subject: subject)

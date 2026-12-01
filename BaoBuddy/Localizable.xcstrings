@@ -7109,208 +7109,6 @@
         }
       }
     },
-    "Copied P-256 Public Key" : {
-      "comment" : "Button title after copying the public key. P-256 is a key type.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم نسخ المفتاح العام P-256"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Öffentlicher P-256-Schlüssel kopiert"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clave pública P-256 copiada"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clave pública P-256 copiada"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clé publique P-256 copiée"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chiave pubblica P-256 copiata"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "P-256 公開鍵をコピーしました"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "P-256 공개 키 복사됨"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Publieke P-256-sleutel gekopieerd"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skopiowano klucz publiczny P-256"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chave Pública P-256 Copiada"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chave pública P-256 copiada"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Publik P-256-nyckel kopierad"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "P-256 Genel Anahtarı Kopyalandı"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已拷贝 P-256 公钥"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已拷貝 P-256 公開金鑰"
-          }
-        }
-      }
-    },
-    "Copied P-256 public key PEM." : {
-      "comment" : "Banner. P-256 and PEM are technical names.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم نسخ المفتاح العام P-256 بتنسيق PEM."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Öffentlichen P-256-Schlüssel (PEM) kopiert."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clave pública P-256 (PEM) copiada."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clave pública P-256 (PEM) copiada."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clé publique P-256 (PEM) copiée."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PEM della chiave pubblica P-256 copiato."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "P-256 公開鍵 PEM をコピーしました。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "P-256 공개 키 PEM을 복사했습니다."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PEM van publieke P-256-sleutel gekopieerd."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skopiowano PEM klucza publicznego P-256."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PEM da chave pública P-256 copiado."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PEM da chave pública P-256 copiado."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PEM för publik P-256-nyckel kopierad."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "P-256 genel anahtar PEM'i kopyalandı."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已拷贝 P-256 公钥 PEM。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已拷貝 P-256 公開金鑰 PEM。"
-          }
-        }
-      }
-    },
     "Copied SSH Public Key" : {
       "comment" : "Button title after copying the SSH public key.",
       "localizations" : {
@@ -7812,107 +7610,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拷貝診斷資訊（不含機密）"
-          }
-        }
-      }
-    },
-    "Copy P-256 Public Key PEM" : {
-      "comment" : "Button. P-256 is a key type; PEM is a file format.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "نسخ المفتاح العام P-256 بتنسيق PEM"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Öffentlichen P-256-Schlüssel (PEM) kopieren"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copiar clave pública P-256 (PEM)"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copiar clave pública P-256 (PEM)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copier la clé publique P-256 (PEM)"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copia PEM della chiave pubblica P-256"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "P-256 公開鍵 PEM をコピー"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "P-256 공개 키 PEM 복사"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kopieer PEM van publieke P-256-sleutel"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kopiuj PEM klucza publicznego P-256"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copiar PEM da Chave Pública P-256"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copiar PEM da chave pública P-256"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kopiera PEM för publik P-256-nyckel"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "P-256 Genel Anahtar PEM'ini Kopyala"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拷贝 P-256 公钥 PEM"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拷貝 P-256 公開金鑰 PEM"
           }
         }
       }
@@ -21160,6 +20857,107 @@
         }
       }
     },
+    "Paste it into Terminal on a Mac with BaoBuddy and an admin token. The command includes this key." : {
+      "comment" : "Caption under the button that copies a Terminal command. Terminal is the macOS app; BaoBuddy is not translated.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الصقه في Terminal على Mac يحتوي على BaoBuddy ورمز مسؤول. يتضمن الأمر هذا المفتاح."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Füge ihn im Terminal auf einem Mac mit BaoBuddy und einem Admin-Token ein. Der Befehl enthält diesen Schlüssel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pégalo en Terminal en un Mac con BaoBuddy y un token de administrador. El comando incluye esta clave."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pégalo en Terminal en una Mac con BaoBuddy y un token de administrador. El comando incluye esta clave."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collez-la dans Terminal sur un Mac avec BaoBuddy et un jeton d’administrateur. La commande contient cette clé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incollalo nel Terminale su un Mac con BaoBuddy e un token di amministratore. Il comando include questa chiave."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BaoBuddyと管理者トークンがあるMacのターミナルにペーストしてください。コマンドにはこの鍵が含まれています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BaoBuddy와 관리자 토큰이 있는 Mac의 터미널에 붙여넣으십시오. 명령에 이 키가 포함되어 있습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plak het in Terminal op een Mac met BaoBuddy en een beheerderstoken. De opdracht bevat deze sleutel."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wklej je w Terminalu na Macu z BaoBuddy i tokenem administratora. Polecenie zawiera ten klucz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cole-o no Terminal em um Mac com o BaoBuddy e um token de administrador. O comando inclui esta chave."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cole-o no Terminal num Mac com o BaoBuddy e um token de administrador. O comando inclui esta chave."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klistra in det i Terminal på en Mac med BaoBuddy och en administratörstoken. Kommandot innehåller den här nyckeln."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BaoBuddy ve yönetici belirteci olan bir Mac’te Terminal’e yapıştırın. Komut bu anahtarı içerir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将其粘贴到装有 BaoBuddy 并拥有管理员令牌的 Mac 的终端中。该命令包含此密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將其貼到裝有 BaoBuddy 並擁有管理員權杖的 Mac 的終端機中。該指令包含此金鑰。"
+          }
+        }
+      }
+    },
     "Paste the JSON printed by `bao-buddy export-profile --copy` (or any BaoBuddy v1 server profile)." : {
       "comment" : "Footer. Do not translate the command in backticks.",
       "localizations" : {
@@ -23277,208 +23075,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 OpenBao 稽核記錄中記錄為 `device` 宣告（例如 `%@`）。"
-          }
-        }
-      }
-    },
-    "Register this PEM on OpenBao with `pbpaste | %@`, or expand the raw OpenBao CLI commands below." : {
-      "comment" : "Footer. %@ is a Terminal command; do not translate anything inside backticks. PEM is a key file format.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "سجّل ملف PEM هذا على OpenBao باستخدام `pbpaste | %@`، أو وسّع أوامر OpenBao CLI الأولية أدناه."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registriere dieses PEM auf OpenBao mit `pbpaste | %@` oder klappe unten die reinen OpenBao-CLI-Befehle auf."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registra este PEM en OpenBao con `pbpaste | %@` o despliega abajo los comandos de la CLI de OpenBao."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registra este PEM en OpenBao con `pbpaste | %@` o despliega abajo los comandos de la CLI de OpenBao."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enregistrez ce PEM sur OpenBao avec `pbpaste | %@`, ou développez les commandes CLI OpenBao brutes ci-dessous."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registra questo PEM su OpenBao con `pbpaste | %@` oppure espandi qui sotto i comandi CLI di OpenBao."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "`pbpaste | %@` でこの PEM を OpenBao に登録するか、以下の OpenBao CLI コマンドを展開してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "`pbpaste | %@`로 이 PEM을 OpenBao에 등록하거나 아래의 OpenBao CLI 명령어를 펼치십시오."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registreer deze PEM in OpenBao met `pbpaste | %@`, of klap hieronder de OpenBao-CLI-commando's uit."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zarejestruj ten PEM w OpenBao poleceniem `pbpaste | %@` lub rozwiń poniżej surowe polecenia CLI OpenBao."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registre este PEM no OpenBao com `pbpaste | %@` ou expanda abaixo os comandos brutos da CLI do OpenBao."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registe este PEM no OpenBao com `pbpaste | %@` ou expanda abaixo os comandos CLI do OpenBao em bruto."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registrera den här PEM-filen i OpenBao med `pbpaste | %@` eller expandera OpenBao CLI-kommandona nedan."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu PEM'i OpenBao'ya `pbpaste | %@` ile kaydedin veya aşağıdaki ham OpenBao CLI komutlarını genişletin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 `pbpaste | %@` 在 OpenBao 上注册此 PEM，或展开下方的原始 OpenBao CLI 命令。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 `pbpaste | %@` 在 OpenBao 上註冊此 PEM，或展開下方的原始 OpenBao CLI 指令。"
-          }
-        }
-      }
-    },
-    "Register this PEM on OpenBao with `pbpaste | bao-buddy device add --mount jwt-user`, or expand the raw OpenBao CLI commands below." : {
-      "comment" : "Footer. Do not translate the Terminal command inside backticks. PEM is a key file format.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "سجّل ملف PEM هذا على OpenBao باستخدام `pbpaste | bao-buddy device add --mount jwt-user`، أو وسّع أوامر OpenBao CLI الأولية أدناه."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registriere dieses PEM auf OpenBao mit `pbpaste | bao-buddy device add --mount jwt-user` oder klappe unten die reinen OpenBao-CLI-Befehle auf."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registra este PEM en OpenBao con `pbpaste | bao-buddy device add --mount jwt-user` o despliega abajo los comandos de la CLI de OpenBao."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registra este PEM en OpenBao con `pbpaste | bao-buddy device add --mount jwt-user` o despliega abajo los comandos de la CLI de OpenBao."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enregistrez ce PEM sur OpenBao avec `pbpaste | bao-buddy device add --mount jwt-user`, ou développez les commandes CLI OpenBao brutes ci-dessous."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registra questo PEM su OpenBao con `pbpaste | bao-buddy device add --mount jwt-user` oppure espandi qui sotto i comandi CLI di OpenBao."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "`pbpaste | bao-buddy device add --mount jwt-user` でこの PEM を OpenBao に登録するか、以下の OpenBao CLI コマンドを展開してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "`pbpaste | bao-buddy device add --mount jwt-user`로 이 PEM을 OpenBao에 등록하거나 아래의 OpenBao CLI 명령어를 펼치십시오."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registreer deze PEM in OpenBao met `pbpaste | bao-buddy device add --mount jwt-user`, of klap hieronder de OpenBao-CLI-commando's uit."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zarejestruj ten PEM w OpenBao poleceniem `pbpaste | bao-buddy device add --mount jwt-user` lub rozwiń poniżej surowe polecenia CLI OpenBao."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registre este PEM no OpenBao com `pbpaste | bao-buddy device add --mount jwt-user` ou expanda abaixo os comandos brutos da CLI do OpenBao."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registe este PEM no OpenBao com `pbpaste | bao-buddy device add --mount jwt-user` ou expanda abaixo os comandos CLI do OpenBao em bruto."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registrera den här PEM-filen i OpenBao med `pbpaste | bao-buddy device add --mount jwt-user` eller expandera OpenBao CLI-kommandona nedan."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu PEM'i OpenBao'ya `pbpaste | bao-buddy device add --mount jwt-user` ile kaydedin veya aşağıdaki ham OpenBao CLI komutlarını genişletin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 `pbpaste | bao-buddy device add --mount jwt-user` 在 OpenBao 上注册此 PEM，或展开下方的原始 OpenBao CLI 命令。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 `pbpaste | bao-buddy device add --mount jwt-user` 在 OpenBao 上註冊此 PEM，或展開下方的原始 OpenBao CLI 指令。"
           }
         }
       }

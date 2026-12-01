@@ -49,9 +49,9 @@ Tap **Save**. To change the server later, tap the info button next to it in **Se
 ## 4. Create the approval key and register it
 
 1. With the server selected, open **Settings → Hardware Approval Key**.
-2. Tap **Create Secure Enclave Key**, then **Copy P-256 Public Key PEM**.
-3. Move the public key to the machine with the server CLI and save it as `device.pem`.
-4. Do [step 4 of the by-hand server setup](SERVER.md#4-create-the-jwt-mount-and-register-the-key). **OpenBao JWT Auth Snippet**, in the same section of Settings, shows these commands with your server’s mount, subject, and exact audience. It leaves out `token_bound_cidrs`.
+2. Tap **Create Secure Enclave Key**.
+3. Tap **Share Public Key…** and send the key to the machine with the server CLI, by AirDrop or by copying it from the share sheet. Save it there as `device.pem`.
+4. Do [step 4 of the by-hand server setup](SERVER.md#4-create-the-jwt-mount-and-register-the-key). **OpenBao JWT Auth Snippet**, in the same section of Settings, shows the key and these commands with your server’s mount, subject, and exact audience. It leaves out `token_bound_cidrs`.
 
 The private key stays on the phone. Each server has its own approval key.
 
@@ -89,7 +89,7 @@ This is the easy option. The Mac does the server setup, hands the profile to the
    ```
 
 3. On the phone, open **Settings → Add Server → Scan Pairing QR Code…** and scan it. Check the server address, then tap **Import**.
-4. Create the approval key and copy its public key, as in steps 1 and 2 of [Create the approval key](#4-create-the-approval-key-and-register-it). Move it to the Mac as `iphone-public.pem`.
+4. Create the approval key, as in steps 1 and 2 of [Create the approval key](#4-create-the-approval-key-and-register-it). Tap **Share Public Key…** and send it to the Mac as `iphone-public.pem`.
 5. In the same Bash shell, run the setup with the phone’s key. This is the `--pubkey-file` command from [Run the setup](SERVER.md#run-the-setup).
 
    ```bash
@@ -100,7 +100,15 @@ This is the easy option. The Mac does the server setup, hands the profile to the
    unset setup_token
    ```
 
-   If the mount is already set up for you, [add the phone’s key to it](SERVER.md#register-another-device-later) instead.
+   If the mount is already set up for you, you only need to add the phone’s key. On the phone, tap **Copy `bao-buddy device add` Command**, then paste it into Terminal on the Mac. The command carries the key, so there is nothing else to copy. Put the admin token in the environment first, because the command’s input is the key:
+
+   ```bash
+   read -rs -p "Server admin token: " BAO_TOKEN; echo; export BAO_TOKEN
+   # paste the command from the phone here
+   unset BAO_TOKEN
+   ```
+
+   If the server uses a private certificate, the Mac takes it from its saved profile for that server. Without a saved profile, add `--cacert /path/to/ca.pem` to the pasted command, or [register the key from a file](SERVER.md#register-another-device-later).
 
 6. Continue with [your first grant](#5-approve-a-first-grant-then-revoke-it).
 

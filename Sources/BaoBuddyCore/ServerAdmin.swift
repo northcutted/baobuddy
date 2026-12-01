@@ -261,6 +261,45 @@ public struct BaoServerAdmin: Sendable {
         return parts.map(shellQuoteArg).joined(separator: " ")
     }
 
+    /// A Terminal command that registers `pem` in one paste. The key travels inside the command
+    /// as a here-document, so nothing else has to be on the clipboard: copying a command that
+    /// read the key from the clipboard (`pbpaste | …`) would replace the key it needed.
+    ///
+    /// No `--cacert`: the phone has the certificate but not a path to it on the Mac, and
+    /// `bao-buddy device add` takes a pinned certificate from the Mac's saved profile for the
+    /// same server (`savedConnection`).
+    public static func renderDeviceRegistrationCommand(
+        address: String,
+        namespace: String = "",
+        mtlsClientIdentity: String = "",
+        mount: String,
+        pem: String
+    ) -> String {
+        let command = renderDeviceAddCommand(
+            address: address,
+            namespace: namespace,
+            mtlsClientIdentity: mtlsClientIdentity,
+            mount: mount
+        )
+        let key = pem.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(command) <<'PEM'\n\(key)\nPEM"
+    }
+
+    /// The saved profile for the server at `address`, whose pinned certificate and mTLS identity
+    /// an admin command can reuse when it was given neither. Matching ignores case and a
+    /// trailing slash, and the namespace must be the same.
+    public static func savedConnection(for address: String, namespace: String, in profiles: [BaoProfile]) -> BaoProfile? {
+        func normalized(_ value: String) -> String {
+            var text = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            while text.hasSuffix("/") { text.removeLast() }
+            return text
+        }
+        let wantedNamespace = normalized(namespace)
+        return profiles.first {
+            normalized($0.openbao.address) == normalized(address) && normalized($0.openbao.namespace) == wantedNamespace
+        }
+    }
+
     /// Renders server-first next-step commands after `bao-buddy server-setup`:
     /// 1. Export/import the server profile FIRST (preserving address, namespace, CA cert, mTLS, mount, role, issuer, audience, token role, max hours, and GitHub path).
     /// 2. Create the server-scoped Hardware Approval Key on iPhone for that imported profile and copy its PEM.
@@ -330,9 +369,9 @@ public struct BaoServerAdmin: Sendable {
         Next steps:
           1. Export and save the server profile first (copied for iPhone + saved for this Mac):
              \(exportCmd)
-          2. On iPhone: open BaoBuddy -> Set Up First Server -> Paste Profile JSON from Clipboard (or add `--qr` above), then create its server-scoped Hardware Approval Key and copy its P-256 PEM.
-          3. Register that iPhone key on OpenBao:
-             pbpaste | \(deviceAddCmd)
+          2. On iPhone: open BaoBuddy -> Settings -> Add Server -> Import Profile JSON… (or add `--qr` above and choose Scan Pairing QR Code…), then create its server-scoped Hardware Approval Key.
+          3. Register that iPhone key on OpenBao. On the iPhone, tap "Copy `bao-buddy device add` Command" and paste it here; the command carries the key. Or share the key to this Mac as a file and run:
+             \(deviceAddCmd) --file iphone-public.pem
         """
     }
 
