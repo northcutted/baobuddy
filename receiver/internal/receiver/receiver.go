@@ -641,7 +641,7 @@ func (r *Receiver) Revoke(ctx context.Context) (string, error) {
 			if confirmedByOpenBao {
 				return revokedMessage, nil
 			}
-			return "Grant expired locally (OpenBao denied revoke-self) and removed local credentials.", nil
+			return expiredLocallyMessage, nil
 		}
 	}
 

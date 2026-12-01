@@ -177,7 +177,7 @@ The value is the command and its arguments as an array of strings. The first ele
 "credential_store_command": ["/usr/local/libexec/baobuddy-store"]
 ```
 
-You can't combine it with `token_path`, `ssh_cert_path`, `push_token_path`, `ssh_pubkey_path`, or a non-zero `file_owner_gid`. The receiver still uses `state_dir` for its lock, with the same ownership requirements. Without `ssh_pubkey_path`, `pubkey` returns an error. Revoke the active grant before switching a host between files and an external store, because the receiver doesn't move or remove a grant kept the other way.
+You can't combine it with `token_path`, `ssh_cert_path`, `push_token_path`, `ssh_pubkey_path`, or a non-zero `file_owner_gid`. The receiver still uses `state_dir`, with the same ownership requirements, for its lock and for a record of the stored token's digest and expiry. The record holds no secret. With it, an expired grant is removed from the store even when OpenBao can't be reached. Without `ssh_pubkey_path`, `pubkey` returns an error. Revoke the active grant before switching a host between files and an external store, because the receiver doesn't move or remove a grant kept the other way.
 
 An external store holds a token and extension credentials. The receiver refuses an install that carries `ssh_cert` or `push_token`, before it contacts your server or runs the command. Turn off SSH certificate and push token delivery for this host.
 
@@ -185,10 +185,10 @@ An external store holds a token and extension credentials. The receiver refuses 
 
 The receiver runs the command directly, without a shell, once for each operation. It writes one JSON object and a newline to standard input, then closes it. The command writes one JSON object to standard output and exits with status 0. Secrets are passed only through these two pipes, never in arguments or environment variables. The command inherits the receiver's environment. `version` is `1`.
 
-`put` replaces the stored token and the whole set of extension credentials. `expires_at` is a Unix time no later than the token's expiry, or `0` if the credential has no expiry of its own. The command removes each credential when its own expiry passes.
+`put` replaces the stored token and the whole set of extension credentials. `expires_at` is a Unix time no later than the token's expiry. A credential with no expiry of its own gets the token's expiry. The command removes each credential when its expiry passes.
 
 ```json
-{"version":1,"op":"put","token":"<token>","artifacts":[{"name":"<name>","content":"<content>","expires_at":0}]}
+{"version":1,"op":"put","token":"<token>","artifacts":[{"name":"<name>","content":"<content>","expires_at":1800000600}]}
 ```
 
 Respond with the token this call replaced, or an empty string. The receiver revokes a replaced token that differs from the new one. If that revocation fails, the install succeeds with a warning.

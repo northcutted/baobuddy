@@ -298,7 +298,7 @@ func TestExternalInstallStatusRevoke(t *testing.T) {
 	wantPut := `{"version":1,"op":"put","token":"` + secretToken + `","artifacts":[` +
 		`{"name":"clamped","content":"one","expires_at":1800000600},` +
 		`{"name":"earlier","content":"two","expires_at":1800000060},` +
-		`{"name":"forever","content":"three","expires_at":0}]}`
+		`{"name":"forever","content":"three","expires_at":1800000600}]}`
 	if got := f.requests(); !slices.Equal(got, []string{wantPut}) {
 		t.Fatalf("put requests: %q", got)
 	}
@@ -493,6 +493,85 @@ func TestExternalStatus(t *testing.T) {
 		t.Fatalf("invalid token was not deleted: %q", got)
 	}
 	check("Secrets: no grant")
+	f.assertOnlyLock()
+}
+
+// An expired grant goes even when OpenBao can't confirm it, as in file mode.
+func TestExternalRemovesGrantAfterRecordedExpiry(t *testing.T) {
+	for _, command := range []string{"status", "cleanup", "revoke"} {
+		t.Run(command, func(t *testing.T) {
+			f := newExternalReceiver(t)
+			f.install(`{"version":2,"token":"` + secretToken + `","artifacts":[{"name":"db","content":"hunter2-credential"}]}`)
+			installed := f.Now()
+			if got := f.stored().Artifacts; len(got) != 1 || got[0].ExpiresAt != installed.Unix()+int64(goodToken().TTLSeconds) {
+				t.Fatalf("a credential with no expiry must end with the grant: %+v", got)
+			}
+			raw, err := os.ReadFile(filepath.Join(f.Cfg.StateDir, externalRecordName))
+			if err != nil || strings.Contains(string(raw), secretToken) || !strings.Contains(string(raw), tokenDigest(secretToken)) {
+				t.Fatalf("record: %q %v", raw, err)
+			}
+
+			// OpenBao can't be asked, or answers 403. Before the expiry the grant stays.
+			f.fake.denyLookup, f.fake.denyRevoke = true, true
+			run := func() (string, error) {
+				switch command {
+				case "status":
+					return f.Status(context.Background())
+				case "cleanup":
+					return "", f.Cleanup(context.Background())
+				default:
+					return f.Revoke(context.Background())
+				}
+			}
+			if _, err := run(); (err != nil) != (command == "revoke") || f.stored().Token != secretToken {
+				t.Fatalf("%s before expiry: %v, stored %+v", command, err, f.stored())
+			}
+
+			f.Now = func() time.Time { return installed.Add(time.Duration(goodToken().TTLSeconds) * time.Second) }
+			out, err := run()
+			if err != nil || f.stored().Token != "" {
+				t.Fatalf("%s after expiry: %q %v, stored %+v", command, out, err, f.stored())
+			}
+			if want := map[string]string{"status": noExternalGrant, "revoke": expiredLocallyMessage}[command]; out != want {
+				t.Fatalf("%s after expiry: %q", command, out)
+			}
+			f.assertOnlyLock()
+		})
+	}
+}
+
+// A record for another token, or one that can't be read, never removes a grant.
+func TestExternalExpiryRecordMustMatch(t *testing.T) {
+	f := newExternalReceiver(t)
+	f.install(secretToken + "\n\n\n")
+	path := filepath.Join(f.Cfg.StateDir, externalRecordName)
+	f.Now = func() time.Time { return time.Unix(1_900_000_000, 0) }
+	f.fake.denyLookup = true
+	for _, record := range []string{`{"token_sha256":"` + tokenDigest("s.next") + `","token_expires_at":1}`, "not json", ""} {
+		if err := os.WriteFile(path, []byte(record), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if status, err := f.Status(context.Background()); err != nil || !strings.HasPrefix(status, "Secrets: unknown (couldn't check with OpenBao: ") || f.stored().Token != secretToken {
+			t.Fatalf("record %q: %q %v", record, status, err)
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Status(context.Background()); err != nil || f.stored().Token != secretToken {
+		t.Fatalf("no record: %v", err)
+	}
+}
+
+// The error reaches the audit log, so a store that repeats a credential on stderr is not quoted.
+func TestExternalPutErrorWithholdsCredentialContent(t *testing.T) {
+	f := newExternalReceiver(t)
+	f.fault("put=echo")
+	_, err := f.Install(context.Background(), strings.NewReader(
+		`{"version":2,"token":"s.next","artifacts":[{"name":"db","content":"hunter2-credential"}]}`))
+	if err == nil || strings.Contains(err.Error(), "hunter2-credential") || strings.Contains(err.Error(), "cannot handle") {
+		t.Fatalf("install: %v", err)
+	}
 	f.assertOnlyLock()
 }
 

@@ -1,7 +1,9 @@
 // External store mode hands the grant to the command named by credential_store_command
 // instead of writing files, for storage such as the macOS Keychain that a CGO-free binary
-// can't reach. The receiver's lock still serializes commands. No grant files, grant record,
-// or install journal are written or read.
+// can't reach. The receiver's lock still serializes commands. No grant files or install
+// journal are written or read. The state directory holds one record with no secret in it:
+// the stored token's digest and expiry, so an expired grant is removed even when OpenBao
+// can't be reached, as in file mode.
 package receiver
 
 import (
@@ -13,6 +15,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -27,7 +31,48 @@ const (
 	maxStoreOutput       = 64 * 1024
 	maxStoreErrorOutput  = 4 * 1024
 	storeProtocolVersion = 1
+	externalRecordName   = ".external-grant.json"
+	maxExternalRecord    = 4 * 1024
+
+	expiredLocallyMessage = "Grant expired locally (OpenBao denied revoke-self) and removed local credentials."
 )
+
+// externalRecord is what the receiver remembers about the grant held by the store.
+type externalRecord struct {
+	TokenSHA256    string `json:"token_sha256"`
+	TokenExpiresAt int64  `json:"token_expires_at"`
+}
+
+func (r *Receiver) externalRecordPath() string {
+	return filepath.Join(r.Cfg.StateDir, externalRecordName)
+}
+
+// externalExpiryElapsed reports whether the recorded expiry of this token has passed. A missing,
+// unreadable, or mismatched record is "no": the grant then stays until OpenBao rejects it.
+func (r *Receiver) externalExpiryElapsed(token string) bool {
+	file, err := os.OpenFile(r.externalRecordPath(), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, maxExternalRecord))
+	var record externalRecord
+	if err != nil || json.Unmarshal(raw, &record) != nil {
+		return false
+	}
+	return record.TokenSHA256 == tokenDigest(token) && record.TokenExpiresAt > 0 && r.Now().Unix() >= record.TokenExpiresAt
+}
+
+// deleteExternal removes the grant from the store, then its record.
+func (r *Receiver) deleteExternal(ctx context.Context, token string) error {
+	if err := r.storeDelete(ctx, token); err != nil {
+		return err
+	}
+	if err := os.Remove(r.externalRecordPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove %s: %w", externalRecordName, err)
+	}
+	return nil
+}
 
 type storeRequest struct {
 	Version int    `json:"version"`
@@ -69,7 +114,11 @@ func (r *Receiver) externalStore() bool {
 func (r *Receiver) storePut(ctx context.Context, token string, artifacts []storeArtifact) (string, error) {
 	var resp storePutResponse
 	req := storePutRequest{storeRequest{storeProtocolVersion, "put"}, token, artifacts}
-	if err := r.runStore(ctx, "put", token, req, &resp); err != nil {
+	secrets := []string{token}
+	for _, a := range artifacts {
+		secrets = append(secrets, a.Content)
+	}
+	if err := r.runStore(ctx, "put", secrets, req, &resp); err != nil {
 		return "", err
 	}
 	return resp.PreviousToken, nil
@@ -78,7 +127,7 @@ func (r *Receiver) storePut(ctx context.Context, token string, artifacts []store
 // storeGet returns the stored token, or "" when nothing is stored.
 func (r *Receiver) storeGet(ctx context.Context) (string, error) {
 	var resp storeGetResponse
-	if err := r.runStore(ctx, "get", "", storeRequest{storeProtocolVersion, "get"}, &resp); err != nil {
+	if err := r.runStore(ctx, "get", nil, storeRequest{storeProtocolVersion, "get"}, &resp); err != nil {
 		return "", err
 	}
 	if resp.Token != "" && !isValidToken(resp.Token) {
@@ -91,13 +140,14 @@ func (r *Receiver) storeGet(ctx context.Context) (string, error) {
 func (r *Receiver) storeDelete(ctx context.Context, token string) error {
 	var resp struct{}
 	req := storeDeleteRequest{storeRequest{storeProtocolVersion, "delete"}, token}
-	return r.runStore(ctx, "delete", token, req, &resp)
+	return r.runStore(ctx, "delete", []string{token}, req, &resp)
 }
 
 // runStore runs the store command once, without a shell. Secrets travel only on its stdin and
 // stdout pipes. Errors never include stdout, and decoder errors are dropped because they can
-// quote it. secret is the token in the request, if any: a stderr line repeating it is withheld.
-func (r *Receiver) runStore(ctx context.Context, op, secret string, request, response any) error {
+// quote it. secrets are the token and credential contents in the request, if any: a stderr line
+// repeating one of them is withheld, because errors reach the audit log and telemetry.
+func (r *Receiver) runStore(ctx context.Context, op string, secrets []string, request, response any) error {
 	fail := func(reason string) error {
 		return fmt.Errorf("credential store %s failed: %s", op, reason)
 	}
@@ -168,7 +218,9 @@ func (r *Receiver) runStore(ctx context.Context, op, secret string, request, res
 	default:
 		return nil
 	}
-	if line := stderr.firstLine(); line != "" && (secret == "" || !strings.Contains(line, secret)) {
+	if line := stderr.firstLine(); line != "" && !slices.ContainsFunc(secrets, func(secret string) bool {
+		return secret != "" && strings.Contains(line, secret)
+	}) {
 		reason += ": " + line
 	}
 	return fail(reason)
@@ -215,9 +267,10 @@ func (r *Receiver) installExternal(ctx context.Context, token string, artifacts 
 	tokenExpiry := r.Now().Add(time.Duration(info.TTLSeconds) * time.Second).Unix()
 	items := make([]storeArtifact, 0, len(artifacts))
 	for _, a := range artifacts {
-		expiry := a.ExpiresAt
-		if expiry > 0 {
-			expiry = min(tokenExpiry, expiry)
+		// A credential with no expiry of its own ends with the grant, and the store is told so.
+		expiry := tokenExpiry
+		if a.ExpiresAt > 0 {
+			expiry = min(tokenExpiry, a.ExpiresAt)
 		}
 		items = append(items, storeArtifact{Name: a.Name, Content: a.Content, ExpiresAt: expiry})
 	}
@@ -230,6 +283,15 @@ func (r *Receiver) installExternal(ctx context.Context, token string, artifacts 
 
 	policies := filterDefaultPolicy(info.Policies)
 	message := grantedMessage(tokenExpiry, policies)
+	record, err := json.Marshal(externalRecord{tokenDigest(token), tokenExpiry})
+	if err == nil {
+		err = r.writePrivateAtomic(r.externalRecordPath(), string(record)+"\n")
+	}
+	if err != nil {
+		// The new grant is already stored, so this can't fail the install.
+		r.emit(ctx, otel.Event{Action: "record_expiry", Outcome: "failed", Error: err.Error()})
+		message += fmt.Sprintf(". Warning: the grant's expiry could not be recorded (%v); it is removed only once OpenBao reports it invalid", err)
+	}
 	switch {
 	case oldToken == "" || oldToken == token:
 	case !isValidToken(oldToken):
@@ -253,7 +315,7 @@ type externalGrant struct {
 }
 
 // inspectExternal checks the stored grant and deletes it only when OpenBao definitively
-// rejects its token. The caller holds the receiver lock.
+// rejects its token or its recorded expiry has passed. The caller holds the receiver lock.
 func (r *Receiver) inspectExternal(ctx context.Context) externalGrant {
 	token, err := r.storeGet(ctx)
 	if err != nil {
@@ -269,12 +331,16 @@ func (r *Receiver) inspectExternal(ctx context.Context) externalGrant {
 	case lookupErr == nil && info.TTLSeconds > 0:
 		r.writeProm(true, info.TTLSeconds, false, false)
 		return externalGrant{secrets: activeSecretsLine(info)}
-	case errors.Is(lookupErr, openbao.ErrInvalidToken):
-		if err := r.storeDelete(ctx, token); err != nil {
+	case errors.Is(lookupErr, openbao.ErrInvalidToken) || r.externalExpiryElapsed(token):
+		upstream := "OpenBao confirmed token is invalid or revoked"
+		if !errors.Is(lookupErr, openbao.ErrInvalidToken) {
+			upstream = "recorded grant expiry elapsed (OpenBao did not confirm revocation)"
+		}
+		if err := r.deleteExternal(ctx, token); err != nil {
 			r.writeProm(true, 0, false, false)
 			return externalGrant{
-				secrets:  fmt.Sprintf("Secrets: unknown (OpenBao confirmed token is invalid or revoked, but local cleanup failed: %v)", err),
-				cleanErr: fmt.Errorf("upstream: OpenBao confirmed token is invalid or revoked; local cleanup failed: %w", err),
+				secrets:  fmt.Sprintf("Secrets: unknown (%s, but local cleanup failed: %v)", upstream, err),
+				cleanErr: fmt.Errorf("upstream: %s; local cleanup failed: %w", upstream, err),
 			}
 		}
 		r.writeProm(false, 0, false, false)
@@ -324,6 +390,7 @@ func (r *Receiver) revokeExternal(ctx context.Context) (string, error) {
 	}
 
 	upstreamNote := "revoked at OpenBao"
+	done := revokedMessage
 	revokeErr := r.Client.RevokeSelf(ctx, token)
 	switch {
 	case errors.Is(revokeErr, openbao.ErrInvalidToken):
@@ -338,6 +405,10 @@ func (r *Receiver) revokeExternal(ctx context.Context) (string, error) {
 		case errors.Is(lookupErr, openbao.ErrInvalidToken):
 			upstreamNote = "confirmed invalid at OpenBao"
 			revokeErr = nil
+		case r.externalExpiryElapsed(token):
+			upstreamNote = "recorded grant expiry elapsed (OpenBao denied revoke-self)"
+			done = expiredLocallyMessage
+			revokeErr = nil
 		case lookupErr == nil:
 			revokeErr = errors.New("OpenBao denied revoke-self and lookup-self returned ambiguous TTL 0")
 		default:
@@ -349,12 +420,12 @@ func (r *Receiver) revokeExternal(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("the grant was NOT revoked at OpenBao (%v). The token was kept in the credential store so you can retry", revokeErr)
 	}
 
-	if err := r.storeDelete(ctx, token); err != nil {
+	if err := r.deleteExternal(ctx, token); err != nil {
 		failed(err)
 		r.writeProm(true, 0, false, false)
 		return "", fmt.Errorf("upstream: %s; local cleanup failed (%v); run revoke again to retry", upstreamNote, err)
 	}
 	r.emit(ctx, otel.Event{Action: "revoke", Outcome: "ok", Namespace: r.Cfg.Namespace})
 	r.writeProm(false, 0, false, false)
-	return revokedMessage, nil
+	return done, nil
 }
