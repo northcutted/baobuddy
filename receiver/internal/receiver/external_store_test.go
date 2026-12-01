@@ -243,6 +243,12 @@ func (f externalFixture) requests() []string {
 
 func (f externalFixture) assertOnlyLock() {
 	f.t.Helper()
+	f.assertStateDir(lockFileName)
+}
+
+// assertStateDir checks that the state dir holds exactly these names, which carry no secret.
+func (f externalFixture) assertStateDir(want ...string) {
+	f.t.Helper()
 	entries, err := os.ReadDir(f.Cfg.StateDir)
 	if err != nil {
 		f.t.Fatal(err)
@@ -251,8 +257,8 @@ func (f externalFixture) assertOnlyLock() {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	if !slices.Equal(names, []string{lockFileName}) {
-		f.t.Fatalf("state dir holds %v, want only the lock", names)
+	if !slices.Equal(names, want) {
+		f.t.Fatalf("state dir holds %v, want %v", names, want)
 	}
 }
 
@@ -303,7 +309,7 @@ func TestExternalInstallStatusRevoke(t *testing.T) {
 		t.Fatalf("put requests: %q", got)
 	}
 	assertMetric("1")
-	f.assertOnlyLock()
+	f.assertStateDir(externalRecordName, lockFileName)
 
 	status, err := f.Status(context.Background())
 	if err != nil || status != externalStatus("Secrets: active (10m left; read) — CHG-100") {
