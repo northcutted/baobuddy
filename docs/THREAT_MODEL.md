@@ -1,6 +1,8 @@
 # BaoBuddy threat model
 
 This document states what BaoBuddy protects, what it relies on, and where its protection ends.
+Read it if you are deciding whether to use BaoBuddy, running it for others, or changing its
+security-sensitive code.
 Each limitation below is a known gap, not something on a hidden roadmap. If you find something
 that isn't listed here, please report it as described in [SECURITY.md](../SECURITY.md).
 
@@ -54,17 +56,17 @@ can write any `scope`.
 
 | Threat | Status | Notes |
 | --- | --- | --- |
-| Stolen phone or Mac (locked) | Mitigated | The key can't leave the Secure Enclave, and signing needs the enrolled biometric. Adding or changing enrolled biometrics invalidates the key. |
+| Stolen phone or Mac (locked) | Mitigated | The key can't leave the Secure Enclave (access control `[.privateKeyUsage, .biometryCurrentSet]`), and signing needs the enrolled biometric. Adding or changing enrolled biometrics invalidates the key. |
 | Network attacker between the device and OpenBao | Mitigated when TLS is pinned | With `ca_pem` set, TLS is pinned to that certificate or CA. A CA pin still checks hostname and expiry; an exact leaf-certificate pin is the trust decision by itself (the handshake proves the server holds that key), so hostname and expiry aren't checked and rotation means updating `ca_pem`. With `ca_pem` empty, the system CA store is trusted, and the app shows "TLS not pinned". Plain `http://` is refused except for loopback addresses (including before admin/export requests), and HTTP redirects are never followed, so credentials can't be forwarded to another host. |
 | Cross-server JWT replay or bearer disclosure | Mitigated | Every deployment uses a dedicated Secure Enclave key (`signing-key.v3.<hash>`) derived from the full trust-domain binding `(origin, base path, namespace, TLS CA/leaf pin, mTLS client identity)` plus JWT mount with no implicit fallback to an unscoped legacy key, and a matching trust-domain-bound audience (`baobuddy://<host[:port]>[/ns/<ns>]/auth/<mount>[?base=<path>&mtls=<hash>&pin=<hash>]`). BaoBuddy refuses to sign an empty or mismatched `baobuddy://` audience. Local macOS Keychain grants and artifacts use the same trust-domain binding (`openbao-grant.<v3-hash>` / `openbao-grant-artifact.<v3-hash>`), so distinct backends routed by path, TLS pin, or mTLS identity never share signing keys, audiences, or bearer tokens. Deliberate trust changes (rotating a pinned leaf certificate, changing `ca_pem`, or switching `mtls_client_identity`) create a new trust domain and require re-enrolling the new scoped device key and updating `bound_audiences`. |
 | Replay of a sniffed sign-in JWT | Partly mitigated | The JWT is valid for 30 seconds, and `server-setup` sets 5 s leeways (Vault's defaults would allow about 3 minutes). OpenBao doesn't check `jti`, so a JWT captured inside TLS could be replayed within that window. TLS pinning makes capture hard. |
 | Malicious `baobuddy://` link | Mitigated | Links only pre-fill the approval sheet and never approve. Without a `grant_policies` catalog, a link can't name policies. Links bind exact profile and remote-target IDs (with server/mount/namespace verification), reject ambiguous display names and conflicting endpoint/mount/namespace hints, and never fall back to another server or host. A link never changes the saved active server, and links are ignored while an approval is in progress. |
 | Malicious profile import (QR code, `baobuddy://import` link, pasted JSON) | Mitigated | Imports are validated (canonical endpoint URLs without userinfo/query/fragment/percent-escapes), shown for confirmation with the server address, and flagged when they turn on telemetry, leave TLS unpinned, use a non-deployment-bound audience, define SSH principals, or replace an existing profile (listing changed pins, host keys, SSH role/principals, and endpoints). An imported profile's `id` is never trusted, so it can't take over another profile, including a managed one. |
 | Misleading profile text (labels, bidi characters) | Mitigated | Imported and MDM profiles reject control and invisible formatting characters, and so do policy names typed into the CLI or sent by an agent. Policy names, server identity/base path/namespace, and SSH signing roles & exact principals are always shown in prompts and signed scopes. Server error text is stripped of formatting characters and never echoes a non-JSON body or URL credentials. |
-| Prompt-injected AI agent | Partly mitigated | See "AI agents and the MCP server". |
+| Prompt-injected AI agent | Partly mitigated | See [AI agents and the MCP server](#ai-agents-and-the-mcp-server). |
 | Misconfigured token role or SSH CA (renewable, wrong policies, long TTL) | Mitigated | Every minted token is checked for exact policies, orphan status, non-renewal, and TTL. A single conservative grant deadline is anchored before token creation, remaining TTL is recomputed right before SSH signing, and returned SSH certificates are parsed and verified with zero positive grace window (`validBefore <= grantDeadline`); any mismatch revokes the grant before delivery. |
-| Compromised remote granter host | Partly mitigated | The host receives the grant and can use it until it expires. Before SSH delivery, the approving device requires a non-empty accessor and atomically persists it under a cross-process file lock scoped to `(profile, issuer, target)` (failing closed and revoking the newly minted token if persistence fails). Revocation revokes all live accessors for that target through OpenBao without trusting the host, never inferring legacy untargeted records onto today's target. SSH command output is bounded and timeouts terminate child processes cleanly. SSH certificates can't be revoked and last at most as long as the grant. |
-| Same-user malware on macOS | **Not mitigated** | See "Limitations on macOS". |
+| Compromised remote host | Partly mitigated | The host receives the grant and can use it until it expires. Before SSH delivery, the approving device requires a non-empty accessor and atomically persists it under a cross-process file lock scoped to `(profile, issuer, target)` (failing closed and revoking the newly minted token if persistence fails). Revocation revokes all live accessors for that target through OpenBao without trusting the host, never inferring legacy untargeted records onto today's target. SSH command output is bounded and timeouts terminate child processes cleanly. SSH certificates can't be revoked and last at most as long as the grant. |
+| Same-user malware on macOS | **Not mitigated** | See [Limitations on macOS](#limitations-on-macos). |
 | Malware on a jailbroken iPhone, or a compromised OS | Out of scope | |
 | Compromised OpenBao server or admin | Out of scope | |
 | Coercion of the device owner | Out of scope | |
@@ -105,7 +107,7 @@ ends this.
 
 ### The SSH delivery key isn't presence-gated
 
-New SSH keys live in the Secure Enclave and can't be copied off the device. They aren't gated by
+Remote delivery requires a pinned SSH host key. New SSH keys live in the Secure Enclave and can't be copied off the device. They aren't gated by
 biometrics, because status checks run without a prompt. Code running in the app's context could
 call `status`, `tasks`, `revoke`, or `install` on the remote host. Grants it installs must still
 come from a biometric sign-in. Installs from older versions may still hold a software Ed25519 key;
@@ -135,7 +137,7 @@ credential that never expires. Use legacy mode only if you accept that.
 
 ### AI agents and the MCP server
 
-`bao-buddy mcp` lets an agent ask for a grant. It can't approve one: the request opens the
+[`bao-buddy mcp`](../examples/agent-prompts/README.md) lets an agent ask for a grant. It can't approve one: the request opens the
 approval UI (or returns a link), the human approves with a biometric check, and the MCP server
 never returns a token. Requests are validated like deep links (catalogued policies only, exact
 targets, strict argument types), and the suggested `cli_command` is shell-quoted.
@@ -147,7 +149,7 @@ Limits:
   that asked"), and the JWT scope carries `DIRECT=1`, but if the user approves, the token is in
   the agent's context.
 - An agent that can run `bao-buddy` can read a local grant from the login keychain once the user
-  allows that, like any other same-user process (see "Limitations on macOS").
+  allows that, like any other same-user process (see [Limitations on macOS](#limitations-on-macos)).
 - Any agent that can run `bao-buddy` can revoke grants without approval. That's denial of
   service only.
 - `baobuddy_wait_for_grant` reports a matching active grant; it can't tell whether that grant was
@@ -175,7 +177,7 @@ should come from MDM. Only the menu bar emits events today; the iOS app, CLI, an
 
 ### The remote receiver
 
-`baobuddy-receiver` checks each token with OpenBao before installing it, never follows
+[`baobuddy-receiver`](../receiver/README.md) checks each token with OpenBao before installing it, never follows
 redirects, validates `lookup-self` JSON envelopes and required TTL fields, and keeps the token file
 and `.grant.json` expiry metadata whenever OpenBao returns an ambiguous error (`missing client token`,
 generic `permission denied`, non-canonical prose, or malformed HTTP 200) instead of confirmed
@@ -186,7 +188,7 @@ systemd hardening applies only to the cleanup timer.
 
 ### Credential extensions
 
-Selected extensions are part of the approved scope (sheet, biometric prompt, JWT `scope`). They're
+Selected [extensions](EXTENSIONS.md) are part of the approved scope (sheet, biometric prompt, JWT `scope`). They're
 called with the grant token, so the server's policy on the grant decides what they reach, and
 their leases end with the grant (checked against OpenBao: revoking the sign-in token leaves them,
 revoking the grant by token or accessor removes them). Validation rejects control-plane endpoints

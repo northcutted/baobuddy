@@ -1,6 +1,8 @@
 # Make your first local grant
 
-You’ll put a sample greeting in a disposable OpenBao server, give your Mac read access for one hour, and revoke that access when you’re done. You need Docker Compose, a Mac with Touch ID, and a [provisioned Mac helper](../../docs/SETUP.md#1-get-the-mac-helper). To try the interface without those, use the [offline iPhone demo](../../docs/DEMO.md).
+**Applies to:** Mac app
+
+You’ll put a sample greeting in a disposable OpenBao server, give your Mac read access for one hour, and revoke that access when you’re done. This walkthrough needs the Mac app: you need Docker Compose, a Mac with Touch ID, and a [provisioned Mac helper](../../docs/MAC.md#install-the-mac-helper). To try the interface without those, use the [offline iPhone demo](../../docs/DEMO.md).
 
 Run the blocks below from the root of the checkout in the same Bash shell. Use a free loopback port 8200. This server runs in development mode with a known admin token and keeps its data in memory. Use it only for the walkthrough.
 
@@ -68,4 +70,6 @@ You should see `hello-from-baobuddy`. If macOS asks whether to allow access to t
 demo down
 ```
 
-Status should say **No active grant.** Stopping the dev server discards the sample data. To remove the saved local profile, run `"$helper" profile remove Quickstart`. When you want to use your own server, follow [Set up BaoBuddy](../../docs/SETUP.md).
+Status should say **No active grant.** Stopping the dev server discards the sample data. To remove the saved local profile, run `"$helper" profile remove Quickstart`.
+
+**Next:** [Set up BaoBuddy with your own server](../../docs/SETUP.md).
