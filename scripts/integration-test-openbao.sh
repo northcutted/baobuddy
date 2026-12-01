@@ -88,6 +88,54 @@ if BAO_TOKEN="${GRANTER_TOKEN}" VAULT_TOKEN="${GRANTER_TOKEN}" "${VAULT_BIN}" to
   exit 1
 fi
 
+echo "==> Scoped grants: a token role with allowed_policies_glob mints a matching per-item policy"
+"${VAULT_BIN}" policy write item-e2e.router - <<'POLICY'
+# Managed by BaoBuddy scopes. Do not edit.
+path "secret/data/e2e/router" {
+  capabilities = ["read"]
+}
+POLICY
+"${VAULT_BIN}" policy write granter-scoped - <<'POLICY'
+path "auth/token/create/grant-scoped" {
+  capabilities = ["create", "update"]
+}
+POLICY
+"${VAULT_BIN}" write auth/token/roles/grant-scoped \
+  allowed_policies="app-read" \
+  allowed_policies_glob="item-*" \
+  disallowed_policies="root" \
+  orphan=true \
+  renewable=false \
+  token_explicit_max_ttl=2h
+SCOPED_GRANTER="$("${VAULT_BIN}" token create -policy=granter-scoped -no-default-policy -ttl=2m -field=token)"
+SCOPED_TOKEN="$(BAO_TOKEN="${SCOPED_GRANTER}" VAULT_TOKEN="${SCOPED_GRANTER}" "${VAULT_BIN}" token create -role=grant-scoped -policy=item-e2e.router -ttl=1h -field=token)"
+BAO_TOKEN="${SCOPED_TOKEN}" VAULT_TOKEN="${SCOPED_TOKEN}" "${VAULT_BIN}" token lookup -format=json | grep -q '"item-e2e.router"'
+if BAO_TOKEN="${SCOPED_GRANTER}" VAULT_TOKEN="${SCOPED_GRANTER}" "${VAULT_BIN}" token create -role=grant-scoped -policy=other-thing -ttl=1h >/dev/null 2>&1; then
+  echo "error: the token role minted a policy outside allowed_policies and allowed_policies_glob!" >&2
+  exit 1
+fi
+
+if command -v ssh-keygen >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+  echo "==> Scoped grants: the SSH CA signs a certificate with force-command"
+  "${VAULT_BIN}" secrets enable -path=ssh ssh >/dev/null
+  "${VAULT_BIN}" write ssh/config/ca generate_signing_key=true >/dev/null
+  echo '{"key_type":"ca","allow_user_certificates":true,"allow_user_key_ids":true,"allowed_users":"*","ttl":"1h","max_ttl":"2h","allowed_critical_options":"force-command","default_extensions":{"permit-pty":""}}' \
+    | "${VAULT_BIN}" write ssh/roles/ops - >/dev/null
+  ssh-keygen -q -t ed25519 -N '' -f "${TMP_DIR}/ssh-test-key"
+  curl -fsS -H "X-Vault-Token: ${ROOT_TOKEN}" -H 'Content-Type: application/json' \
+    -d "{\"public_key\":\"$(cat "${TMP_DIR}/ssh-test-key.pub")\",\"valid_principals\":\"ops\",\"cert_type\":\"user\",\"ttl\":\"300s\",\"critical_options\":{\"force-command\":\"uptime -p\"}}" \
+    "${BAO_ADDR}/v1/ssh/sign/ops" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["signed_key"])' >"${TMP_DIR}/ssh-test-key-cert.pub"
+  SSH_CERT_INFO="$(ssh-keygen -L -f "${TMP_DIR}/ssh-test-key-cert.pub")"
+  grep -Fq 'force-command uptime -p' <<<"${SSH_CERT_INFO}"
+  grep -Fq 'permit-pty' <<<"${SSH_CERT_INFO}"
+  if grep -Eq 'permit-(port|agent|X11)-forwarding|permit-user-rc' <<<"${SSH_CERT_INFO}"; then
+    echo "error: the SSH role added a forwarding extension to a command certificate" >&2
+    exit 1
+  fi
+  # The Swift live test below configures the SSH engine itself.
+  "${VAULT_BIN}" secrets disable ssh >/dev/null
+fi
+
 echo "==> Building standalone Go baobuddy-receiver"
 RECEIVER_BIN="${TMP_DIR}/baobuddy-receiver"
 (cd "${RECEIVER_SOURCE_DIR:-${ROOT_DIR}/receiver}" && CGO_ENABLED=0 go build -o "${RECEIVER_BIN}" ./cmd/baobuddy-receiver)

@@ -173,4 +173,162 @@ final class LiveOpenBaoE2ETests: XCTestCase {
             XCTAssertEqual(code, 403)
         }
     }
+
+    /// Scoped grants against a real server: `scopes apply` writes per-item policies and the token
+    /// role glob, a grant for one item reads that item and nothing else, and the SSH CA signs a
+    /// certificate with `force-command` that BaoBuddy then checks.
+    func testScopedGrantsAndFixedCommandAgainstLiveOpenBao() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let addr = env["BAO_E2E_ADDR"], !addr.isEmpty,
+              let rootToken = env["BAO_E2E_TOKEN"], !rootToken.isEmpty else {
+            throw XCTSkip("Set BAO_E2E_ADDR and BAO_E2E_TOKEN (or run scripts/integration-test-openbao.sh) to run live OpenBao E2E tests.")
+        }
+        let client = OpenBaoClient(baseURL: try XCTUnwrap(URL(string: addr)), transport: try PinnedTLSClient(caPEM: ""))
+        let admin = BaoServerAdmin(client: client, adminToken: rootToken)
+
+        // Two stored items and one outside the generated scope. The generator lists names only.
+        for item in ["router", "switch", "unrelated"] {
+            _ = try await client.postJSONObject(
+                path: "v1/secret/data/scopes/e2e/\(item)", token: rootToken, body: ["data": ["value": "live-\(item)"]]
+            )
+        }
+
+        let mount = "jwt-scopes-e2e"
+        let key = P256.Signing.PrivateKey()
+        _ = try await admin.bootstrap(ServerBootstrapOptions(
+            mount: mount, role: "granter", issuer: "bao-granter", subject: "scopes-e2e",
+            allowedPolicies: ["app-read"], maxHours: 2, sshSignPath: "ssh/sign/ops",
+            initialPubKeys: [key.publicKey.pemRepresentation]
+        ))
+        let tokenRole = BaoServerAdmin.defaultTokenRole(mount: mount, subject: "scopes-e2e")
+
+        // 1. scopes plan changes nothing; apply writes; a second apply finds nothing to do.
+        let options = ScopesOptions(kvMount: "secret", startPath: "scopes/e2e/", tokenRoles: [tokenRole])
+        let plan = try await admin.planScopes(options)
+        XCTAssertEqual(plan.items.map(\.readPolicy), ["item-scopes.e2e.router", "item-scopes.e2e.switch", "item-scopes.e2e.unrelated"])
+        XCTAssertTrue(plan.hasChanges)
+        let beforeApply = try? await client.get(path: "v1/sys/policies/acl/item-scopes.e2e.router", token: rootToken)
+        XCTAssertNil(beforeApply, "plan must not write")
+        try await admin.applyScopes(plan)
+        let again = try await admin.planScopes(options)
+        XCTAssertFalse(again.hasChanges, "apply is idempotent")
+        let roleData = try await client.get(path: "v1/auth/token/roles/\(tokenRole)", token: rootToken)["data"] as? [String: Any]
+        XCTAssertEqual(roleData?["allowed_policies_glob"] as? [String], ["item-*"])
+        XCTAssertEqual(roleData?["allowed_policies"] as? [String], ["app-read"], "the role keeps its other settings")
+        XCTAssertEqual(roleData?["orphan"] as? Bool, true)
+
+        // 2. A grant for one item (matched by the pattern, not the catalog) reads that item only.
+        let sshRole = "ops"
+        let signingKey = Curve25519.Signing.PrivateKey()
+        let profile = BaoProfile(
+            id: "live-scopes", version: 1, name: "Live Scopes",
+            openbao: BaoOpenBaoConfig(
+                address: addr, caPEM: "",
+                jwtAuth: BaoJWTAuthConfig(
+                    mount: mount, role: "granter", issuer: "bao-granter",
+                    audience: BaoServerAdmin.defaultAudience(address: addr, namespace: "", mount: mount), subject: "scopes-e2e"
+                ),
+                tokenRoles: BaoTokenRolesConfig(mac: tokenRole, t3: tokenRole),
+                grantPolicies: [BaoBuddyPolicy(name: "app-read", label: "App Read", defaultSelected: true)],
+                maxHours: 2, keys: [],
+                ssh: BaoSSHConfig(role: sshRole, hosts: [.init(name: "web", user: "ops", principal: "ops")]),
+                githubAppItem: "",
+                grantPolicyPatterns: ["item-*"],
+                noSecretsPolicy: "item-none-granted"
+            ),
+            t3Granter: BaoT3GranterConfig(name: "E2E VM", host: "10.0.0.5", port: 22, user: "granter", hostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample")
+        )
+        try profile.validate()
+        let store = InMemoryMacGrantStore()
+        let signer = EphemeralP256Signer(deviceName: "scopes-e2e", privateKey: key)
+        let local = GrantOrchestrator(profile: profile, signer: signer, openbao: client, macStore: store, via: "e2e")
+        let request = GrantRequest(target: .mac, hours: 1, customPolicies: ["item-scopes.e2e.router"], why: "scopes e2e")
+        XCTAssertTrue(request.isElevated(profile: profile), "a policy outside the catalog is elevated")
+        _ = try await local.execute(request)
+        let grant = try XCTUnwrap(store.token)
+        let granted = try await client.lookupSelf(token: grant)
+        XCTAssertEqual(Set(granted.policies).subtracting(["default"]), ["item-scopes.e2e.router"])
+        let read = try await client.get(path: "v1/secret/data/scopes/e2e/router", token: grant)
+        XCTAssertEqual((read["data"] as? [String: Any]).flatMap { $0["data"] as? [String: Any] }?["value"] as? String, "live-router")
+        await XCTAssertThrowsErrorAsync(try await client.get(path: "v1/secret/data/scopes/e2e/switch", token: grant))
+        await XCTAssertThrowsErrorAsync(try await client.postJSONObject(
+            path: "v1/secret/data/scopes/e2e/router", token: grant, body: ["data": ["value": "changed"]]
+        ))
+
+        // The write variant is a separate, explicit policy, and the server's glob accepts it too.
+        let writeRequest = GrantRequest(target: .mac, hours: 1, customPolicies: ["item-scopes.e2e.router-write"], why: "scopes e2e")
+        _ = try await local.execute(writeRequest)
+        let writer = try XCTUnwrap(store.token)
+        _ = try await client.postJSONObject(path: "v1/secret/data/scopes/e2e/router", token: writer, body: ["data": ["value": "written"]])
+
+        // 3. The role refuses a name outside its glob, whatever the app allows.
+        let outside = try await client.loginJWT(
+            mount: mount, role: "granter",
+            jwt: try await JWTSigner(signer: signer).makeLoginJWT(config: profile.openbao.jwtAuth, reason: "outside", scope: "HOURS=1")
+        )
+        await XCTAssertThrowsErrorAsync(try await client.createGrantToken(
+            authToken: outside,
+            parameters: GrantTokenParameters(role: tokenRole, policies: ["other-thing"], ttl: "300s", displayName: "x", metadata: [:])
+        ))
+        try? await client.revokeSelf(token: outside)
+
+        // 4. SSH: the CA signs force-command, and BaoBuddy's checks accept it.
+        _ = try? await client.postJSONObject(path: "v1/sys/mounts/ssh", token: rootToken, body: ["type": "ssh"])
+        _ = try await client.postJSONObject(path: "v1/ssh/config/ca", token: rootToken, body: ["generate_signing_key": true])
+        func writeRole(defaultExtensions: [String: String]) async throws {
+            _ = try await client.postJSONObject(path: "v1/ssh/roles/\(sshRole)", token: rootToken, body: [
+                "key_type": "ca", "allow_user_certificates": true, "allow_user_key_ids": true, "allowed_users": "*", "ttl": "1h", "max_ttl": "2h",
+                "allowed_critical_options": "force-command", "default_extensions": defaultExtensions
+            ])
+        }
+        try await writeRole(defaultExtensions: ["permit-pty": ""])
+
+        let granter = MockT3Granter()
+        var publicKeyBlob = Data()
+        for chunk in [Data("ssh-ed25519".utf8), signingKey.publicKey.rawRepresentation] {
+            var length = UInt32(chunk.count).bigEndian
+            withUnsafeBytes(of: &length) { publicKeyBlob.append(contentsOf: $0) }
+            publicKeyBlob.append(chunk)
+        }
+        granter.pubkey = "ssh-ed25519 \(publicKeyBlob.base64EncodedString()) e2e-host"
+        let remote = GrantOrchestrator(
+            profile: profile, signer: signer, openbao: client, t3Granter: granter, via: "e2e",
+            onRemoteGrantMinted: { _, _ in }
+        )
+        let commandRequest = GrantRequest(
+            target: .t3, hours: 1, sshHosts: ["web"], customPolicies: ["item-none-granted"],
+            why: "scopes e2e", command: "uptime -p"
+        )
+        // The no-secrets policy doesn't exist on the server yet; `scopes apply` wrote it.
+        _ = try await remote.execute(commandRequest)
+        let installed = try XCTUnwrap(granter.installed)
+        let certificate = try OpenSSHCertificate.parse(installed.cert)
+        XCTAssertEqual(certificate.criticalOptions.map(\.name), ["force-command"])
+        XCTAssertEqual(certificate.criticalOptions.first?.stringValue, Data("uptime -p".utf8))
+        XCTAssertEqual(certificate.extensions, ["permit-pty"])
+        XCTAssertEqual(certificate.validPrincipals, ["ops"])
+
+        // A role whose default extensions allow forwarding is caught, and the grant is revoked.
+        try await writeRole(defaultExtensions: ["permit-pty": "", "permit-port-forwarding": ""])
+        let fresh = MockT3Granter()
+        fresh.pubkey = granter.pubkey
+        final class AccessorBox: @unchecked Sendable { var value = "" }
+        let refused = AccessorBox()
+        let strict = GrantOrchestrator(
+            profile: profile, signer: signer, openbao: client, t3Granter: fresh, via: "e2e",
+            onRemoteGrantMinted: { accessor, _ in refused.value = accessor }
+        )
+        do {
+            _ = try await strict.execute(commandRequest)
+            XCTFail("a certificate with a forwarding extension must be refused")
+        } catch let OpenBaoError.grantMismatch(detail) {
+            XCTAssertTrue(detail.contains("permit-port-forwarding"), detail)
+        }
+        XCTAssertNil(fresh.installed)
+        XCTAssertFalse(refused.value.isEmpty)
+        // The grant minted for the refused certificate is gone from the server.
+        await XCTAssertThrowsErrorAsync(try await client.postJSONObject(
+            path: "v1/auth/token/lookup-accessor", token: rootToken, body: ["accessor": refused.value]
+        ))
+    }
 }
