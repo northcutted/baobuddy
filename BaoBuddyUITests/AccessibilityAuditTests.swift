@@ -163,11 +163,13 @@ final class AccessibilityAuditTests: XCTestCase {
             XCTAssertTrue(reveal(advanced, in: app), "Advanced Options can be reached.")
         }
         XCTAssertEqual(advanced.value as? String, "0", "Advanced Options starts off for a new server.")
-        // Switch Advanced Options on so the folded sections are audited too. The folded sections lie below the
-        // switch, so the audit that follows reaching "Add Extension" also proves the switch took effect (the
-        // switch itself may scroll out of view).
+        // Switch Advanced Options on so the folded sections are audited too. A tap can miss at the
+        // largest text size, so tap until the switch reads on, as for the elevated policy above.
         let advancedSwitch = advanced.switches.firstMatch.exists ? advanced.switches.firstMatch : advanced
-        advancedSwitch.tap()
+        for _ in 0..<3 where (advanced.value as? String) != "1" {
+            advancedSwitch.tap()
+        }
+        XCTAssertEqual(advanced.value as? String, "1", "Advanced Options switches on.")
         auditScrolling("Server editor, advanced", until: app.buttons["Add Extension"], in: app)
         cancel.tap()
 
@@ -292,7 +294,8 @@ final class AccessibilityAuditTests: XCTestCase {
                 return "UIKit bar text (the inline navigation bar title, or the iPad tab bar's tabs), which keeps "
                     + "its size like all system bars and shows the Large Content Viewer (see the screenshot)."
             }
-            if name.contains(", page ") {
+            // The end of a scrolled screen is such a position too: its top rows sit under the top bar.
+            if name.contains(", page ") || name.contains(", end ") {
                 return "A row cut by a bar at an arbitrary scroll position; the audit cannot name it, and the "
                     + "overlapping pages before and after audit it whole (see the screenshots)."
             }
