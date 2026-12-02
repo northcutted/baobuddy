@@ -72,6 +72,17 @@ A server without a remote host always gives you a Direct Token. A server with a 
 
 The **Activity** button at the top left of the **Grants** tab lists grants approved or revoked on this iPhone.
 
+### Build a scoped grant
+
+If your server uses [scoped grants](SCOPES.md), the **Grants** tab offers more than one switch per policy:
+
+- **Bundles** at the top fill in a ready-made scope. Tap one, check what it filled in, change anything you like, then review.
+- Secrets are listed under their group. A secret that can be written has **Off**, **Read** and **Read & write**; **Read & write** puts both policies on the grant. With more than eight secrets, a **Filter secrets** field appears and the groups fold.
+- Turn every secret off and choose an SSH host or a credential to ask for **No secrets**. The screen says so.
+- Under **SSH Certificates**, choose a host and a **Run only this command** field appears. Empty means **Shell**, a full login. A command limits the certificate to that one command. If your server requires a command, you can't review without one.
+
+**Review & Approve** checks the grant against the server's rules first and explains any problem instead of opening the sheet. The sheet then lists every policy and shows the command in full. Face ID shows no request text, so read the sheet before you approve. See [Scoped grants](SCOPES.md#building-a-grant-by-hand) for the rules.
+
 ### What the Live Activity shows
 
 If Live Activities are allowed for the app, an approved grant starts one, which also appears in the Dynamic Island. It shows the server, the target, the granted scope, your reason if you gave one, and a countdown of the time left. An elevated grant is orange with a warning triangle. On a locked iPhone, the server, scope, and reason are hidden, and the countdown stays visible. Revoking the grant in the app ends the Live Activity.
