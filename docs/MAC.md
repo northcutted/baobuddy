@@ -76,6 +76,14 @@ The profile tells BaoBuddy which server, policy, and role to use. Check the addr
 
 Check the Touch ID prompt and approve it. Status prints **Active**, the remaining time, and your policy. The token is saved in your login Keychain.
 
+To use the grant, run the command through `bao-buddy exec`. It gets the token as `BAO_TOKEN` and `VAULT_TOKEN`, and the profile's address as `BAO_ADDR` and `VAULT_ADDR`:
+
+```bash
+"$helper" exec --profile "My Vault" -- bao token lookup
+```
+
+`security find-generic-password` can read the token too, but macOS asks for your login keychain password each time you approve a new grant.
+
 ```bash
 "$helper" revoke --profile "My Vault" --on local
 "$helper" status --profile "My Vault" --on local

@@ -167,13 +167,13 @@ public enum BaoAgentPrompts {
             remoteNote = "- Request only the target (`local` or `remote`) required for the current task."
         }
 
-        let keychainService: String
+        let execCommand: String
         let artifactService: String
         if let profile {
-            keychainService = "openbao-grant.\(profile.openbao.issuerBindingKey)"
+            execCommand = "bao-buddy exec --profile-id \(BaoMCPServer.shellQuote(profile.id))"
             artifactService = "openbao-grant-artifact.\(profile.openbao.issuerBindingKey)"
         } else {
-            keychainService = "<openbao-grant-service-from-bao-buddy-status>"
+            execCommand = "bao-buddy exec"
             artifactService = "<openbao-grant-artifact-service-from-bao-buddy-status>"
         }
 
@@ -190,7 +190,7 @@ public enum BaoAgentPrompts {
         \(remoteNote)
         4. **Wait for human biometric approval**: BaoBuddy triggers Touch ID / Face ID (or produces a `baobuddy://` link). Never attempt to work around a missing or expired grant; call `baobuddy_wait_for_grant` or pause until the human approves.
         5. **Revoke immediately when done**: Call `baobuddy_revoke_grant` (or run `bao-buddy revoke`) as soon as the task finishes instead of leaving an active grant open until TTL expiry.
-        6. **Never handle a token directly**: don't run `bao-buddy grant --on direct` or `bao-buddy personal-token`, and don't print, store, or pass tokens as arguments. Use a local grant only inside the command that needs it: `VAULT_TOKEN="$(security find-generic-password -s \(keychainService) -w)" <command>` (and credential artifacts via `-s \(artifactService) -a <deliver_as>`).
+        6. **Never handle a token directly**: don't run `bao-buddy grant --on direct` or `bao-buddy personal-token`, and don't print, store, or pass tokens as arguments. Use a local grant by running the command that needs it through `\(execCommand) -- <command>`, for example `\(execCommand) -- bao kv get secret/app`; it sets the token and server address for that command only. Extension credentials still come from `security find-generic-password -s \(artifactService) -a <deliver_as> -w`, expanded only inside the command that needs them.
         """
     }
 }
