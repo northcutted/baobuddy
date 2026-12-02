@@ -57,6 +57,7 @@ let package = Package(
                 "BaoBuddyCore",
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOEmbedded", package: "swift-nio"),
+                .product(name: "NIOPosix", package: "swift-nio"),
                 .product(name: "NIOSSH", package: "swift-nio-ssh")
             ],
             path: "Tests/BaoBuddySSHTests"
@@ -65,7 +66,8 @@ let package = Package(
             name: "BaoBuddyHelperTests",
             dependencies: [
                 "BaoBuddyHelper",
-                "BaoBuddyCore"
+                "BaoBuddyCore",
+                "BaoBuddySSH"
             ],
             path: "Tests/BaoBuddyHelperTests"
         )

@@ -100,7 +100,7 @@ enum ReceiverFiles {
         return configURL.path
     }
 
-    private static func ensurePrivateDirectory(_ url: URL) throws {
+    static func ensurePrivateDirectory(_ url: URL) throws {
         let fm = FileManager.default
         var info = stat()
         if lstat(url.path, &info) == 0 {

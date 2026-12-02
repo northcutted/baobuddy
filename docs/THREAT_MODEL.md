@@ -198,6 +198,13 @@ Using a Mac as the remote host (see [Receive grants approved on your iPhone](MAC
 - **SSH certificates and push tokens aren’t accepted on this path.** The receiver refuses an install that carries either one, and `pubkey` returns an error.
 - **If BaoBuddy isn’t running, the grant is refused.** There is no fallback that writes the Keychain from the SSH session.
 
+The built-in listener (`receive-setup --listener`) replaces Remote Login with an SSH server inside the menu bar app. It changes these points:
+
+- **It is an open port too.** While BaoBuddy runs with the listener on, port 22622 (or the port you chose) accepts connections on every network the Mac joins. Before a client signs in, it reaches the SSH version exchange, key exchange and authentication request. That code ([swift-nio-ssh](https://github.com/apple/swift-nio-ssh)) runs in the menu bar app’s process, which also holds Keychain access, so a parsing flaw there reaches more than a flaw in a separate `sshd` would. The listener accepts public keys only, closes a connection after 3 failed sign-ins or 10 seconds without one, keeps a connection at most 90 seconds, and allows 8 connections at once.
+- **A registered key can do what the forced command allows, and no more.** It gets one session with one `exec` request; terminals, shells, environment variables, subsystems and forwarding are refused. The app runs `BaoBuddyHelper receive --profile <id>` without a shell, with only `HOME`, `USER`, `LOGNAME`, a fixed `PATH`, `TMPDIR` and the command in `SSH_ORIGINAL_COMMAND`, and passes no other open files. The receiver uses only the command’s first word. Input is limited to 1 MiB, the command to 256 bytes, each output stream to 1 MiB, and the run to 60 seconds before the process is stopped.
+- **The host key stays on the Mac.** It is an ECDSA P-256 key made in the Secure Enclave, with its reference saved in the login Keychain (service `com.northcutt.baogrant.ssh`, account `ssh-listener-host-p256`). Where there is no Secure Enclave, it is a software Ed25519 key in the same service (account `ssh-listener-host-ed25519`), which a process that can read your Keychain items can copy. The key can be used after the first unlock, so the listener answers while the screen is locked.
+- **`listener.json` is as trusted as `authorized_keys`.** Whoever can write it can register a key. BaoBuddy ignores it unless it’s a regular file you own that no one else can write, in a 0700 directory. A process running as you can still change it, as it can change `authorized_keys`.
+
 ### Credential extensions
 
 Selected [extensions](EXTENSIONS.md) are part of the approved scope (sheet, biometric prompt, JWT `scope`). They're
