@@ -25,8 +25,10 @@ if not (profile["ExpirationDate"] > datetime.datetime.now(datetime.timezone.utc)
     sys.exit("Expected a current Developer ID profile authorizing this helper and its private Keychain group.")
 PY
 cp "$profile" "$app/Contents/embedded.provisionprofile"
+# The bundled receiver is signed first, without entitlements; the app's signature then seals it.
+codesign --force --options runtime --timestamp --identifier com.northcutt.BaoBuddy.Helper.receiver --sign "$identity" "$app/Contents/Helpers/baobuddy-receiver"
 codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$app"
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"
 codesign -d --extract-certificates="$work/cert" "$app"
 python3 -I - "$work/profile.plist" "$work/cert0" <<'PY'
 import pathlib, plistlib, sys

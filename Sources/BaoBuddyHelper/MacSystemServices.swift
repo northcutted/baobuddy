@@ -111,4 +111,20 @@ enum GrantExpiryNotifier {
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
     }
 }
+
+/// Tells the user that another device delivered a grant to this Mac. Safely no-ops outside an `.app` bundle.
+enum GrantArrivalNotifier {
+    static func post(serverName: String) {
+        guard Bundle.main.bundlePath.hasSuffix(".app"), Bundle.main.bundleIdentifier != nil else { return }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "BaoBuddy Grant Received"
+            content.body = "Your \(serverName) grant arrived from another device."
+            content.sound = .default
+            center.add(UNNotificationRequest(identifier: "baobuddy.arrival.\(UUID().uuidString)", content: content, trigger: nil))
+        }
+    }
+}
 #endif

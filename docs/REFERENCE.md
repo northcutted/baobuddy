@@ -156,6 +156,16 @@ bao-buddy health                        # reachability, TLS pin, and seal state
 bao-buddy profile list                  # also: profile use|show|remove NAME
 ```
 
+### Receiving grants on this Mac
+
+```bash
+bao-buddy receive-setup --key "ssh-ed25519 AAAA… iphone" --profile "My Vault"   # authorize a device's key
+pbpaste | bao-buddy receive-setup --key - --profile "My Vault"                  # read the key from stdin
+bao-buddy receive-setup --key - --profile "My Vault" --remove < key.pub         # remove that key's line
+```
+
+`receive-setup` adds a `command="…",restrict` line for the key to `~/.ssh/authorized_keys`, checks whether Remote Login answers on this Mac, and prints the values to enter for this Mac as a remote host on the iPhone. Without `--profile` it uses the active profile. See [Receive grants approved on your iPhone](MAC.md#receive-grants-approved-on-your-iphone). The line it writes runs `bao-buddy receive`, and the bundled receiver runs `bao-buddy receiver-store`. SSH and the receiver start those two commands; don’t run them by hand.
+
 ### Server administration
 
 These commands set up the server and register devices. See [Prepare your server](SERVER.md#from-a-mac-with-bao-buddy) for how to use them.

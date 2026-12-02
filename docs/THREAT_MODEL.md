@@ -187,6 +187,17 @@ install one. `allowed_policies` and `required_meta` narrow what it accepts, but 
 written by whoever minted the token. Its forced-command sandbox is OpenSSH's `restrict`; the
 systemd hardening applies only to the cleanup timer.
 
+### Receiving grants on the Mac
+
+Using a Mac as the remote host (see [Receive grants approved on your iPhone](MAC.md#receive-grants-approved-on-your-iphone)) adds these trust points.
+
+- **Remote Login is a new open port.** SSH on port 22 accepts connections from anything on the network that can reach the Mac. Allow key logins only (`PasswordAuthentication no`), allow only your own user, and keep the Mac off networks you don’t control or behind your VPN.
+- **The phone’s key can run one command.** `receive-setup` writes the key with `command="…/BaoBuddyHelper receive --profile <id>",restrict`, so it gets no shell, forwarding or terminal. The client can still choose among the receiver’s words (`status`, `tasks`, `install`, `revoke`), as on any [remote receiver](#the-remote-receiver). The key isn’t presence-gated, as described in [The SSH delivery key isn’t presence-gated](#the-ssh-delivery-key-isnt-presence-gated).
+- **The receiver still checks the server.** It validates each token with OpenBao or Vault, requires `on=remote` metadata and applies the profile’s maximum lifetime. It doesn’t set `allowed_policies`, so the token role on the server decides which policies can arrive.
+- **The store socket accepts only the same user.** The menu bar app listens on `~/.config/baobuddy/receiver.sock` (mode 0600 in a 0700 directory) and answers only a peer whose user id matches. A process running as you can still use it, so it can read or replace the grant stored for a saved profile without the Keychain prompt another app would get. That is the same user-level exposure as any [local grant](#limitations-on-macos): the stored token is readable by the processes that can read a grant approved on the Mac.
+- **SSH certificates and push tokens aren’t accepted on this path.** The receiver refuses an install that carries either one, and `pubkey` returns an error.
+- **If BaoBuddy isn’t running, the grant is refused.** There is no fallback that writes the Keychain from the SSH session.
+
 ### Credential extensions
 
 Selected [extensions](EXTENSIONS.md) are part of the approved scope (sheet, biometric prompt, JWT `scope`). They're
