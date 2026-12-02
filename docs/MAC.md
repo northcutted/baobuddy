@@ -94,7 +94,13 @@ Open **BaoBuddyHelper.app** from Applications. Opened without CLI arguments (fro
 - The server menu under the title switches servers and has **Test OpenBao Connection**.
 - The buttons at the top open **Recent Activity**, refresh grant status (**⌘R**), and open **Manage Servers & Keys** (**⌘,**).
 - The status card shows **This Mac**, and the remote host if the server has one, each with **Revoke** when there’s something to revoke. It also offers a one-click 1-hour Mac grant, approved with Touch ID.
-- **New Grant** opens the target, duration, and policy choices. Approve with **Approve with Touch ID**.
+- **New Grant** opens the target, duration, and policy choices. Approve with **Approve with Touch ID**. If your server uses [scoped grants](SCOPES.md), it also offers:
+  - **Bundles**: tap one to fill in a ready-made scope, then adjust it. A bundle that needs a remote host is hidden when the target is **This Mac**.
+  - Secrets under their group. A secret that can be written has **Off**, **Read** and **Read & write**. With more than eight secrets, a **Filter secrets** field appears and the groups fold.
+  - **No secrets**: turn every secret off and choose an SSH host or a credential.
+  - **Run only this command** under the SSH hosts. Empty means **Shell**, a full login; a command limits the certificate to that one command.
+
+  The grant is checked against the server's rules before Touch ID is asked for, and the reason shows above the button if it fails. The Touch ID prompt text includes the command.
 
 ### Settings
 

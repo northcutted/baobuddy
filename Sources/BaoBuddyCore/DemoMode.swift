@@ -70,8 +70,8 @@ public enum BaoDemo {
                 grantPolicies: [
                     BaoBuddyPolicy(
                         name: "db-readonly",
-                        label: String(localized: "Database Read-Only", table: "BaoBuddyCore", comment: "Demo mode: display name of a sample OpenBao policy."),
-                        description: String(localized: "Read-only access to staging database secrets", table: "BaoBuddyCore", comment: "Demo mode: description of a sample OpenBao policy."),
+                        label: String(localized: "Staging Database", table: "BaoBuddyCore", comment: "Demo mode: display name of a sample OpenBao policy."),
+                        description: String(localized: "Secrets for the staging database", table: "BaoBuddyCore", comment: "Demo mode: description of a sample OpenBao policy."),
                         elevated: false,
                         defaultSelected: true,
                         group: String(localized: "Databases", table: "BaoBuddyCore", comment: "Demo mode: name of a group of sample OpenBao policies."),

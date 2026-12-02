@@ -131,6 +131,18 @@ A request is the text after `r=` in a [deep link](REFERENCE.md#deep-links-baobud
 
 Nothing is added for you. `POLICIES=item-lab.unifi-iac-write` puts only the write policy on the token. In a link, BaoBuddy writes the no-secrets policy under its own name rather than `none`.
 
+## Building a grant by hand
+
+The Grants tab on the iPhone and **New Grant** in the Mac menu bar window show the same choices. A server that uses none of the settings on this page looks as it did before.
+
+- **Bundles** come first, when the server has any. Tap one to fill in the choices below it: the policies, SSH hosts, command and hours. Then change what you like. The bundle's name shows a check mark only while the choices still match it, and a bundle that needs a remote host is hidden when the grant goes to this device.
+- **Secrets** are listed under their `group`, with ungrouped entries first and without a heading. Each row shows the label, and the `path` when the entry has one. An entry with a `write` policy has three settings: **Off**, **Read**, and **Read & write**. **Read & write** puts both policies on the token. An entry without a `write` policy is a switch. Write entries, and entries marked `elevated`, show the orange warning triangle. Entries marked `default_selected` start as **Read**.
+- **A long catalog** (more than eight entries) adds a **Filter secrets** field and folds the groups. The filter matches the label, name, description, path and group. A group that holds a chosen entry starts open, and a group shows how many of its entries are chosen.
+- **No secrets.** With a `no_secrets_policy`, you can turn every secret off and still review the grant when you chose an SSH host or a credential. The composer says **No secrets**, and the request carries exactly that one policy. Without a `no_secrets_policy`, a grant needs at least one policy.
+- **Run only this command** appears under the SSH hosts once you choose a host, unless `ssh.commands` is `off`. Leave it empty and the composer says **Shell**, a full login on every selected host. Type a command and it says **Only this command**. With `ssh.commands` set to `required` the field is mandatory and the composer says the server never grants a shell. The field keeps the command to one line of plain ASCII, turns a smart quote or dash the keyboard added back into a plain one, and shows the reason beside the field when the command isn't allowed (for example, it contains non-ASCII text or `WHY=`).
+
+The review button builds the request with the same code a link or the CLI uses and checks it against the server's rules. A request that breaks one is explained instead of opening the approval screen. On the Mac, which has no separate review step, the **Approve** button does this before Touch ID, and the reason shows above the button. Switching server, profile or the grant's target puts the choices back to their defaults, and a grant for this device drops SSH hosts and the command.
+
 ## What the approval screen shows
 
 A grant link is untrusted input, so the sheet on the iPhone and the card on the Mac always show, before the biometric prompt:

@@ -12,15 +12,13 @@ struct DashboardView: View {
     /// Row icons' column, 20 pt at the default text size, growing with the text beside it.
     @ScaledMetric(relativeTo: .subheadline) private var iconColumnWidth: CGFloat = 20
 
-    @State private var hours: Int = 2
-    @State private var write: Bool = false
-    @State private var push: Bool = false
-    @State private var selectedKeys: Set<String> = []
-    @State private var selectedHosts: Set<String> = []
-    @State private var selectedCustomPolicies: Set<String> = []
-    @State private var selectedExtensions: Set<String> = []
+    /// What the person has chosen for the next grant; it also builds the request (BaoBuddyCore).
+    @State private var composer = GrantComposerState()
+    @State private var catalogFilter: String = ""
+    /// Folded groups of a long catalog that are open. Groups holding a chosen entry start open.
+    @State private var expandedGroups: Set<String> = []
+    @State private var reviewError: String?
     @State private var revealedArtifacts: Set<String> = []
-    @State private var why: String = ""
     @State private var showRevokeConfirm: Bool = false
     @State private var revealDirectToken: Bool = false
     @State private var copiedDirectToken: Bool = false
@@ -28,20 +26,11 @@ struct DashboardView: View {
     @State private var showQRScanner: Bool = false
     @State private var showActivitySheet: Bool = false
     @State private var showHelpSheet: Bool = false
-    @State private var demoDeliveryTarget: GrantTarget = .t3
     @State private var isTestingHealth: Bool = false
     @State private var healthResult: (ok: Bool, message: String)?
 
     private func isElevated(profile: BaoProfile) -> Bool {
-        if write || push || !selectedKeys.isEmpty || !selectedHosts.isEmpty {
-            return true
-        }
-        if profile.openbao.enabledExtensions.contains(where: { selectedExtensions.contains($0.id) && $0.elevated }) {
-            return true
-        }
-        return profile.openbao.grantPolicies.contains {
-            selectedCustomPolicies.contains($0.name) && $0.elevated
-        }
+        composer.isElevated(profile: profile)
     }
 
     var body: some View {
@@ -128,7 +117,7 @@ struct DashboardView: View {
     private func configuredList(profile: BaoProfile) -> some View {
         let durationOptions = [1, 2, 4, 8, 12].filter { $0 <= profile.openbao.maxHours }
         let elevated = isElevated(profile: profile)
-        let canReview = !profile.openbao.usesCustomPolicies || !selectedCustomPolicies.isEmpty
+        let canReview = composer.canReview(profile: profile)
 
         return List {
             BaoRegularColumnTitle(title: "Grants")
@@ -202,9 +191,18 @@ struct DashboardView: View {
                 }
             }
 
+            ComposerBundleSection(profile: profile, composer: $composer) { error in
+                if let error {
+                    BaoHaptics.notify(.error)
+                    reviewError = error.localizedDescription
+                } else {
+                    openGroupsWithChoices(profile: profile)
+                }
+            }
+
             Section {
                 if profile.isDemoProfile {
-                    Picker("Demo Delivery", selection: $demoDeliveryTarget) {
+                    Picker("Demo Delivery", selection: $composer.target) {
                         Text("Remote Host").tag(GrantTarget.t3)
                         Text("Direct Token").tag(GrantTarget.mac)
                     }
@@ -213,7 +211,7 @@ struct DashboardView: View {
                     .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 4, trailing: 16))
                 }
 
-                Picker("Duration", selection: $hours) {
+                Picker("Duration", selection: $composer.hours) {
                     ForEach(durationOptions.isEmpty ? [1] : durationOptions, id: \.self) { option in
                         Text("\(option)h", comment: "Grant duration option: a number of hours, abbreviated (h = hours).").tag(option)
                     }
@@ -222,38 +220,20 @@ struct DashboardView: View {
                 .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
 
                 if profile.openbao.usesCustomPolicies {
-                    ForEach(profile.openbao.grantPolicies) { policy in
-                        Toggle(isOn: Binding(
-                            get: { selectedCustomPolicies.contains(policy.name) },
-                            set: { isOn in
-                                BaoHaptics.impact()
-                                if isOn {
-                                    selectedCustomPolicies.insert(policy.name)
-                                } else {
-                                    selectedCustomPolicies.remove(policy.name)
-                                }
-                            }
-                        )) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text(policy.displayLabel)
-                                    if policy.elevated {
-                                        Image(systemName: "exclamationmark.triangle.fill")
-                                            .baoCaption2Font()
-                                            .foregroundStyle(BaoTheme.elevated)
-                                            .accessibilityLabel("Elevated")
-                                    }
-                                }
-                                Text(policy.description.isEmpty ? policy.name : "\(policy.name) — \(policy.description)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .tint(policy.elevated ? BaoTheme.elevated : BaoTheme.brand)
-                        .accessibilityIdentifier("policy-\(policy.name)")
+                    if GrantCatalogLayout.isLarge(profile.openbao.grantPolicies) {
+                        ComposerCatalogFilter(text: $catalogFilter)
+                    }
+                    if let ungrouped = catalogSections(profile: profile).first(where: \.isUngrouped) {
+                        ComposerPolicyRows(entries: ungrouped.entries, composer: $composer)
+                    }
+                    ComposerExtraPolicyRows(composer: $composer)
+                    if !catalogFilter.isEmpty, catalogSections(profile: profile).isEmpty {
+                        Text("No secrets match “\(catalogFilter)”.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
                 } else {
-                    Toggle(isOn: $write) {
+                    Toggle(isOn: $composer.write) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Allow Secret Writes")
                             Text(profile.openbao.policies.write)
@@ -264,7 +244,7 @@ struct DashboardView: View {
                     .tint(BaoTheme.elevated)
 
                     if profile.hasRemoteTarget && profile.supportsPushTokens {
-                        Toggle(isOn: $push) {
+                        Toggle(isOn: $composer.push) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("GitHub Push Token")
                                 Text("1-hour scoped Contents write")
@@ -283,16 +263,42 @@ struct DashboardView: View {
                 }
             }
 
+            if profile.openbao.usesCustomPolicies {
+                ForEach(catalogSections(profile: profile).filter { !$0.isUngrouped }) { section in
+                    let collapsible = GrantCatalogLayout.isLarge(profile.openbao.grantPolicies)
+                    // A filter opens every group that still has a match.
+                    let expanded = !collapsible || !catalogFilter.isEmpty || expandedGroups.contains(section.id)
+                    Section {
+                        if expanded {
+                            ComposerPolicyRows(entries: section.entries, composer: $composer)
+                        }
+                    } header: {
+                        ComposerGroupHeader(
+                            section: section,
+                            selectedCount: composer.selectedCount(in: section.entries),
+                            isCollapsible: collapsible && catalogFilter.isEmpty,
+                            isExpanded: expanded
+                        ) {
+                            if expandedGroups.contains(section.id) {
+                                expandedGroups.remove(section.id)
+                            } else {
+                                expandedGroups.insert(section.id)
+                            }
+                        }
+                    }
+                }
+            }
+
             if !profile.openbao.usesCustomPolicies && !profile.openbao.keys.isEmpty {
                 Section("Restricted Keys") {
                     ForEach(profile.openbao.keys) { item in
-                        let selected = selectedKeys.contains(item.name)
+                        let selected = composer.keys.contains(item.name)
                         Button {
                             BaoHaptics.impact()
                             if selected {
-                                selectedKeys.remove(item.name)
+                                composer.keys.remove(item.name)
                             } else {
-                                selectedKeys.insert(item.name)
+                                composer.keys.insert(item.name)
                             }
                         } label: {
                             HStack {
@@ -313,52 +319,21 @@ struct DashboardView: View {
                 }
             }
 
-            if profile.hasRemoteTarget && !profile.openbao.ssh.hosts.isEmpty {
-                Section("SSH Certificates") {
-                    ForEach(profile.openbao.ssh.hosts) { host in
-                        let selected = selectedHosts.contains(host.name)
-                        Button {
-                            BaoHaptics.impact()
-                            if selected {
-                                selectedHosts.remove(host.name)
-                            } else {
-                                selectedHosts.insert(host.name)
-                            }
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(host.name)
-                                        .foregroundStyle(.primary)
-                                    Text(verbatim: "\(host.user)@\(host.name)")
-                                        .font(.caption.monospaced())
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if selected {
-                                    Image(systemName: "checkmark")
-                                        .font(.body.weight(.semibold))
-                                        .foregroundStyle(BaoTheme.elevated)
-                                        .accessibilityHidden(true)
-                                }
-                            }
-                            .frame(minHeight: 36)
-                        }
-                        .accessibilityAddTraits(selected ? [.isSelected] : [])
-                    }
-                }
+            if composer.effectiveTarget(profile: profile) == .t3 && !profile.openbao.ssh.hosts.isEmpty {
+                ComposerSSHSection(profile: profile, composer: $composer)
             }
 
             if !profile.openbao.enabledExtensions.isEmpty {
                 Section {
                     ForEach(profile.openbao.enabledExtensions) { ext in
                         Toggle(isOn: Binding(
-                            get: { selectedExtensions.contains(ext.id) },
+                            get: { composer.extensions.contains(ext.id) },
                             set: { isOn in
                                 BaoHaptics.impact()
                                 if isOn {
-                                    selectedExtensions.insert(ext.id)
+                                    composer.extensions.insert(ext.id)
                                 } else {
-                                    selectedExtensions.remove(ext.id)
+                                    composer.extensions.remove(ext.id)
                                 }
                             }
                         )) {
@@ -398,13 +373,23 @@ struct DashboardView: View {
                 }
             }
 
+            ComposerScopeNote(profile: profile, composer: composer)
+
             Section("Audit Reason") {
-                BaoTextField("Why is this grant needed?", text: $why)
+                BaoTextField("Why is this grant needed?", text: $composer.why)
             }
 
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(.compact)
+        .alert("Can't Review This Grant", isPresented: Binding(
+            get: { reviewError != nil },
+            set: { if !$0 { reviewError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(reviewError ?? "")
+        }
         .refreshable {
             await model.refreshVMStatus()
         }
@@ -435,25 +420,14 @@ struct DashboardView: View {
     private func reviewButton(profile: BaoProfile, elevated: Bool, canReview: Bool) -> some View {
         Button {
             BaoHaptics.impact(.medium)
-            let orderedHosts = profile.openbao.ssh.hosts.map(\.name).filter { selectedHosts.contains($0) }
-            let orderedKeys = profile.openbao.keys.map(\.name).filter { selectedKeys.contains($0) }
-            let orderedPolicies = profile.openbao.grantPolicies.map(\.name).filter { selectedCustomPolicies.contains($0) }
-            let orderedExtensions = profile.openbao.enabledExtensions.map(\.id).filter { selectedExtensions.contains($0) }
-            let effectiveTarget: GrantTarget = profile.isDemoProfile
-                ? demoDeliveryTarget
-                : (profile.hasRemoteTarget ? .t3 : .mac)
-            let request = GrantRequest(
-                target: effectiveTarget,
-                hours: min(hours, profile.openbao.maxHours),
-                write: profile.openbao.usesCustomPolicies ? false : write,
-                keys: profile.openbao.usesCustomPolicies ? [] : orderedKeys,
-                sshHosts: effectiveTarget == .t3 ? orderedHosts : [],
-                push: effectiveTarget == .t3 && !profile.openbao.usesCustomPolicies ? push : false,
-                customPolicies: profile.openbao.usesCustomPolicies ? orderedPolicies : [],
-                why: why,
-                extensions: orderedExtensions
-            )
-            model.presentApproval(for: request)
+            // The same request a link or the CLI would build, held to the same rules; a request
+            // that breaks one is explained here instead of opening the sheet.
+            do {
+                model.presentApproval(for: try composer.review(profile: profile))
+            } catch {
+                BaoHaptics.notify(.error)
+                reviewError = error.localizedDescription
+            }
         } label: {
             HStack(spacing: 8) {
                 // With Differentiate Without Color, an elevated grant is marked by shape, not only orange.
@@ -838,19 +812,31 @@ struct DashboardView: View {
     }
 
     private func syncComposerDefaults(for profile: BaoProfile?) {
-        write = false
-        push = false
-        selectedKeys = []
-        selectedHosts = []
-        selectedExtensions = []
-        if let profile {
-            hours = min(max(hours, 1), profile.openbao.maxHours)
-            if profile.isDemoProfile, let sample = model.demoComposerReason {
-                why = sample
-            }
-            selectedCustomPolicies = Set(profile.openbao.grantPolicies.filter(\.defaultSelected).map(\.name))
-        } else {
-            selectedCustomPolicies = []
+        catalogFilter = ""
+        guard let profile else {
+            composer.reset(for: nil)
+            expandedGroups = []
+            return
+        }
+        // Demo Mode lets the person pick the delivery; a real server delivers to its remote host.
+        if !profile.isDemoProfile { composer.target = .t3 }
+        composer.reset(for: profile)
+        if profile.isDemoProfile, let sample = model.demoComposerReason {
+            composer.why = sample
+        }
+        expandedGroups = []
+        openGroupsWithChoices(profile: profile)
+    }
+
+    private func catalogSections(profile: BaoProfile) -> [GrantCatalogSection] {
+        GrantCatalogLayout.sections(of: profile.openbao.grantPolicies, filter: catalogFilter)
+    }
+
+    /// Opens the folded groups that hold a chosen entry, so nothing chosen is hidden.
+    private func openGroupsWithChoices(profile: BaoProfile) {
+        for section in GrantCatalogLayout.sections(of: profile.openbao.grantPolicies)
+        where !section.isUngrouped && composer.selectedCount(in: section.entries) > 0 {
+            expandedGroups.insert(section.id)
         }
     }
 }

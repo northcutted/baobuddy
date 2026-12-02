@@ -30,10 +30,12 @@ struct ApprovalSheetView: View {
                     Text(policyTitle(detail))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let place = policyPlace(detail) {
                         Text(place)
                             .baoCaption2Font()
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 6)
@@ -49,14 +51,17 @@ struct ApprovalSheetView: View {
             case .write:
                 Label("Write access", systemImage: "square.and.pencil")
                     .font(.footnote.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(BaoTheme.elevated)
             case .read:
                 Label("Read access", systemImage: "eye")
                     .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(.secondary)
             case .noSecrets:
                 Label("No secrets: this policy can't read anything", systemImage: "lock.slash")
                     .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(.secondary)
             case .unknown:
                 if detail.isUncatalogued {
@@ -66,6 +71,7 @@ struct ApprovalSheetView: View {
                     )
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(BaoTheme.elevated)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -110,6 +116,7 @@ struct ApprovalSheetView: View {
                         Text(verbatim: "\(host.user)@\(host.host)")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 6)
                         Text(host.principal)
                             .font(.caption.monospaced())
@@ -124,12 +131,14 @@ struct ApprovalSheetView: View {
                 case .shell:
                     Label("Shell: a full login, not limited to one command", systemImage: "terminal")
                         .font(.footnote.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(BaoTheme.elevated)
                         .accessibilityIdentifier("approvalSSHShell")
                 case let .command(command):
                     VStack(alignment: .leading, spacing: 4) {
                         Label("Runs only this command", systemImage: "terminal")
                             .font(.footnote.weight(.medium))
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(verbatim: command)
                             .font(.callout.monospaced())
                             .textSelection(.enabled)
