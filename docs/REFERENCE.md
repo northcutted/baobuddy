@@ -148,6 +148,7 @@ bao-buddy grant --on local --hours 1 --ext db-creds --why "migration"   # creden
 bao-buddy grant --on remote --ssh docker --cmd="docker ps" --why "list containers"   # one command, no shell
 bao-buddy grant --policies item-lab.unifi-iac --why "read the router config"          # one stored item
 bao-buddy grant --on remote --bundle deploy --why "release 42"                       # a pre-written scope
+bao-buddy exec -- bao kv get secret/app # runs one command with this Mac's grant
 bao-buddy revoke --on remote            # revokes through OpenBao by accessor, then cleans up the host
 bao-buddy personal-token --why "quick check"   # prints a 15-minute token: for you, never for an agent
 bao-buddy status
@@ -155,6 +156,12 @@ open /Applications/BaoBuddyHelper.app   # or `bao-buddy menubar` for the live me
 bao-buddy health                        # reachability, TLS pin, and seal state
 bao-buddy profile list                  # also: profile use|show|remove NAME
 ```
+
+`bao-buddy exec [--profile NAME | --profile-id ID] -- COMMAND [ARGS...]` is the way to use a local grant. It reads the grant from the Keychain and runs the command with `BAO_TOKEN` and `VAULT_TOKEN` set to the token, and `BAO_ADDR` and `VAULT_ADDR` set to the profile's server. Any address already in your environment is replaced, so the token only goes to the server that issued it. `BAO_NAMESPACE` and `VAULT_NAMESPACE` match the profile's namespace, or are removed when it has none. Everything after `--` is passed to the command unchanged. There's no Touch ID prompt and no network call, and the token is never printed.
+
+`exec` exits with 3 when no grant is saved for the profile (the command doesn't run), 2 for a usage error, and 127 or 126 when the command can't be found or started. Otherwise the exit status is the command's.
+
+You can still read the token with `security find-generic-password -s openbao-grant.<binding> -w`, but `security` isn't the app that saved it, so macOS asks for your login keychain password, and asks again for each new grant. Extension credentials (`openbao-grant-artifact.<binding>`) are read with `security` for now.
 
 ### Receiving grants on this Mac
 
