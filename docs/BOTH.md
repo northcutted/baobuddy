@@ -14,6 +14,10 @@ Pairing copies a server profile to the phone as a QR code, so you don’t have t
 
 Pairing doesn’t copy keys. Next, [create the iPhone’s approval key](IPHONE.md#4-create-the-approval-key-and-register-it) and [register it on the server](SERVER.md#register-another-device-later).
 
+## Send grants from the iPhone to your Mac
+
+The Mac can be the remote host for a grant you approve on the iPhone. The grant lands in the Mac’s login Keychain and shows in the menu bar. See [Receive grants approved on your iPhone](MAC.md#receive-grants-approved-on-your-iphone).
+
 ## What the apps don’t share
 
 | On each device | What it means |

@@ -15,6 +15,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSPopoverDelegat
     private var popover: NSPopover?
     private var refreshTimer: Timer?
     private var clickOutsideMonitor: Any?
+    private var receiverStore: ReceiverStoreService?
 
     override init() {
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -30,6 +31,16 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSPopoverDelegat
         updateButtonAppearance()
         startPolling()
         Task { await state.refreshAll() }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let service = ReceiverStoreService(state: state)
+        service.start()
+        receiverStore = service
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        receiverStore?.stop()
     }
 
     private func startPolling() {

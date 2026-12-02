@@ -74,6 +74,11 @@ jobs:
             echo "draft=${DRAFT}"
           } >> "$GITHUB_OUTPUT"
 
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: receiver/go.mod
+          cache: false
+
       - name: Run tests
         run: swift test --force-resolved-versions
 
@@ -95,6 +100,23 @@ jobs:
             --platform macosx --minimum-deployment-target 15.0 --app-icon AppIcon \
             --output-partial-info-plist build/AppIcon-partial.plist >/dev/null
           cp MacHelper/MenuBarGlyph*.png "$APP/Contents/Resources/"
+          # The app bundles the receiver, built for both architectures like the helper itself.
+          RECEIVER_VERSION=$(sed -n 's/^VERSION ?= //p' receiver/Makefile)
+          RECEIVER="$APP/Contents/Helpers/baobuddy-receiver"
+          mkdir -p "$APP/Contents/Helpers"
+          for arch in arm64 amd64; do
+            (cd receiver && CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -trimpath \
+              -ldflags "-s -w -X main.version=${RECEIVER_VERSION}" \
+              -o "$GITHUB_WORKSPACE/build/baobuddy-receiver-$arch" ./cmd/baobuddy-receiver)
+          done
+          lipo -create build/baobuddy-receiver-arm64 build/baobuddy-receiver-amd64 -output "$RECEIVER"
+          chmod 0755 "$RECEIVER"
+          archs=$(lipo -archs "$RECEIVER")
+          echo "Receiver architectures: $archs"
+          case " $archs " in
+            *" arm64 "*" x86_64 "* | *" x86_64 "*" arm64 "*) ;;
+            *) echo "::error::The bundled receiver must contain arm64 and x86_64, found: $archs"; exit 1 ;;
+          esac
           swift package show-dependencies --format json > build/deps.json
           python3 -I scripts/sbom.py build/deps.json dist/baobuddy-sbom.cdx.json
           cp packaging/homebrew/baobuddy.rb dist/baobuddy.rb.template
@@ -188,6 +210,9 @@ jobs:
                              "com.apple.developer.team-identifier": team,
                              "keychain-access-groups": [group]}, stream)
           PYTHON
+          # Sign the bundled receiver first, without entitlements; the app's signature then seals it.
+          codesign --force --options runtime --timestamp --identifier com.northcutt.BaoBuddy.Helper.receiver \
+            --sign "$SIGN_IDENTITY" "$APP/Contents/Helpers/baobuddy-receiver"
           codesign --force --options runtime --timestamp --entitlements "$ENT" --sign "$SIGN_IDENTITY" "$APP"
           codesign -d --extract-certificates="$RUNNER_TEMP/signer" "$APP"
           python3 -I - "$RUNNER_TEMP/profile.plist" "$RUNNER_TEMP/signer0" <<'PYTHON'
@@ -195,7 +220,7 @@ jobs:
           if pathlib.Path(sys.argv[2]).read_bytes() not in plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())["DeveloperCertificates"]:
               sys.exit("Signing certificate is absent from the helper provisioning profile")
           PYTHON
-          codesign --verify --strict --verbose=2 "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
 
           ditto -c -k --keepParent "$APP" "$ZIP"
 

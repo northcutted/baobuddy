@@ -10,6 +10,8 @@ Install the receiver on a machine where a workload needs credentials. You only n
 
 `baobuddy-receiver` is a small Go program. When your iPhone or Mac connects, the host’s existing SSH service runs it for that request. On install, the receiver checks the token with your OpenBao or Vault server, writes the approved files, and exits. There’s no separate BaoBuddy server to run.
 
+The Mac app includes this receiver. To use a Mac as the remote host, read [Receive grants approved on your iPhone](../docs/MAC.md#receive-grants-approved-on-your-iphone) instead of installing it.
+
 ## What must reach what
 
 | From | To | How |
