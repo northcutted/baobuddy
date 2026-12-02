@@ -340,9 +340,11 @@ final class AccessibilityAuditTests: XCTestCase {
     /// at least 40 pt tall, which text that ignored Dynamic Type (about 11 to 20 pt
     /// a line by default) would not reach.  The screenshots show these at full size:
     /// the status pills, Settings' server summary line, and the approve button's
-    /// title on iPad.
+    /// title on iPad.  A text field counts too: the audit now and then reports the
+    /// server editor's Address field (a vertical field, 65 pt tall at this size) on
+    /// iPad, on a run of the same code that passed before.
     private static func isDrawnLarge(_ element: any XCUIElementSnapshot) -> Bool {
-        element.elementType == .staticText && element.frame.height >= 40
+        [.staticText, .textField].contains(element.elementType) && element.frame.height >= 40
     }
 
     /// Static text at least two lines of the largest size tall, which wraps rather than truncates.
