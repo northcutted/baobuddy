@@ -131,6 +131,21 @@ final class AccessibilityAuditTests: XCTestCase {
         auditScrolling("Approve, elevated", until: payload, in: app)
         app.navigationBars.buttons["Cancel"].tap()
 
+        // A scoped grant: the demo bundle fills in a secret, an SSH host and its fixed command, so the
+        // bundle, the access levels, the SSH hosts and the command field are all on screen.
+        scrollToTop(in: app)
+        let bundle = app.buttons["bundle-staging-check"]
+        XCTAssertTrue(reveal(bundle, in: app), "The bundle can be reached.")
+        bundle.tap()
+        XCTAssertTrue(app.textFields["sshCommand"].waitForExistence(timeout: 5) || reveal(app.textFields["sshCommand"], in: app),
+                      "The bundle fills in the command.")
+        auditScrolling("Grants, scoped grant", until: lastRow, in: app)
+        XCTAssertTrue(isRevealed(review, in: app), "Review & Approve stays on screen.")
+        review.tap()
+        XCTAssertTrue(app.buttons["approveGrant"].waitForExistence(timeout: 5), "The sheet opens for a command grant.")
+        auditScrolling("Approve, command", until: payload, in: app)
+        app.navigationBars.buttons["Cancel"].tap()
+
         scrollToTop(in: app)
         let activity = app.buttons["Activity"]
         XCTAssertTrue(activity.waitForExistence(timeout: 5))
