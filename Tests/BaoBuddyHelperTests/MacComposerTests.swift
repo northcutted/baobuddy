@@ -169,7 +169,7 @@ final class MacComposerTests: XCTestCase {
         XCTAssertEqual(request.hours, 1)
         XCTAssertEqual(request.customPolicies, ["db-readonly"], "the default-selected entries, Read only")
         XCTAssertEqual(request.why, "menu bar grant")
-        XCTAssertEqual(state.quickMacGrantLabel(for: profile), "1h Database Read-Only")
+        XCTAssertEqual(state.quickMacGrantLabel(for: profile), "1h Staging Database")
     }
 }
 #endif

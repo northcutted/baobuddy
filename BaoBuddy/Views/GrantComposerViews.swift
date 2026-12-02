@@ -203,6 +203,7 @@ struct ComposerPolicyRow: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Text(entry.displayLabel)
+                    .fixedSize(horizontal: false, vertical: true)
                 if isElevated {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .baoCaption2Font()
@@ -213,10 +214,12 @@ struct ComposerPolicyRow: View {
             Text(secondaryText)
                 .font(entry.path.isEmpty ? .caption : .caption.monospaced())
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             if !entry.path.isEmpty, !entry.description.isEmpty {
                 Text(entry.description)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

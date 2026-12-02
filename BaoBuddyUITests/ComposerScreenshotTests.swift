@@ -44,6 +44,8 @@ final class ComposerScreenshotTests: XCTestCase {
         } else {
             level.buttons["Read & write"].tap()
         }
+        // Bring the entry's own name to the top so its label is part of the capture.
+        scrollSheet(to: app.staticTexts["Staging Database"].firstMatch, in: app, sheet: scroller(in: app))
         shot("1-composer-groups-read-write-\(suffix)", app)
 
         // 2: a host and a command.
@@ -62,10 +64,40 @@ final class ComposerScreenshotTests: XCTestCase {
         XCTAssertTrue(review.isEnabled)
         review.tap()
         XCTAssertTrue(app.buttons["approveGrant"].waitForExistence(timeout: 10))
-        let block = app.staticTexts["approvalCommand"]
         let details = app.collectionViews["approvalDetails"]
-        for _ in 0..<8 where !(block.exists && block.isHittable) { details.swipeUp() }
+        func anyElement(_ label: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+        }
+        // At the largest text size one screen holds only a few lines, so each part of the sheet gets its
+        // own capture, scrolled until the part starts at the top of the visible area.
+        scrollSheet(to: anyElement("ops@staging-web"), in: app, sheet: details)
         shot("3-approval-sheet-command-\(suffix)", app)
+        scrollSheet(to: anyElement("Runs only this command"), in: app, sheet: details)
+        shot("3b-approval-sheet-command-text-\(suffix)", app)
+
+        // 4: the same sheet, scrolled to the policies the grant carries.
+        scrollSheet(to: app.staticTexts["Policies"].firstMatch, in: app, sheet: details)
+        shot("4-approval-sheet-policies-\(suffix)", app)
+        scrollSheet(to: app.descendants(matching: .any)["approvalPolicy-db-readwrite"].firstMatch, in: app, sheet: details)
+        shot("4b-approval-sheet-policy-write-\(suffix)", app)
+    }
+
+    /// Drags the approval sheet in small steps until `element` starts just below the navigation bar.
+    private func scrollSheet(to element: XCUIElement, in app: XCUIApplication, sheet: XCUIElement) {
+        let window = app.windows.firstMatch.frame
+        let top = window.height * 0.16
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let x = window.width * 0.04
+        let midY = window.height * 0.45
+        for _ in 0..<60 {
+            guard element.exists else { sheet.swipeUp(); continue }
+            let y = element.frame.minY
+            if y <= top + 90, y >= top - 40 { return }
+            let step: CGFloat = abs(y - top) > 300 ? 160 : 50
+            let delta = y > top ? -step : step
+            origin.withOffset(CGVector(dx: x, dy: midY))
+                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: midY + delta)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
     }
 
     private func shot(_ name: String, _ app: XCUIApplication) {

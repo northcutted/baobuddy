@@ -330,7 +330,7 @@ public struct GrantComposerState: Equatable, Sendable {
             customPolicies: catalog ? policyNames(profile: profile) : [],
             why: why,
             extensions: selectedExtensionIDs(profile: profile),
-            command: selectedHosts(profile: profile).isEmpty ? "" : command
+            command: selectedHosts(profile: profile).isEmpty ? "" : command.trimmingCharacters(in: .whitespaces)
         )
         if let bundleID, bundleScopeMatches(request, bundleID: bundleID, profile: profile) {
             request.bundle = bundleID
@@ -341,7 +341,8 @@ public struct GrantComposerState: Equatable, Sendable {
     private func bundleScopeMatches(_ request: GrantRequest, bundleID: String, profile: BaoProfile) -> Bool {
         guard let bundle = profile.openbao.bundle(withID: bundleID),
               let scope = try? GrantRequest.bundleScope(bundle, profile: profile) else { return false }
-        return request.customPolicies == scope.customPolicies
+        // Compared as sets: the composer lists policies in catalog order, a bundle in its own.
+        return Set(request.customPolicies) == Set(scope.customPolicies)
             && Set(request.sshHosts) == Set(scope.sshHosts)
             && request.command == scope.command
             && request.push == scope.push
