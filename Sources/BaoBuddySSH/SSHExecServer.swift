@@ -431,6 +431,9 @@ private final class ExecSessionHandler: ChannelInboundHandler, @unchecked Sendab
         let identity = self.identity
         task = Task {
             let output = await handler(identity, command, input)
+            // The channel closed while the command ran (the client left, or the listener
+            // stopped). Its event loop may be shut down, so don't schedule on it.
+            guard !Task.isCancelled else { return }
             loop.execute {
                 let (this, context) = loopBound.value
                 guard case .running = this.phase else { return }
