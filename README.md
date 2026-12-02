@@ -40,6 +40,7 @@ A script with access to a bearer token can use it until it expires or you revoke
 - [Profile JSON, CLI commands, deep links, and the SSH protocol](docs/REFERENCE.md)
 - [Workload file permissions on a remote host](receiver/README.md#share-credentials-with-a-workload)
 - [Add database credentials or other secret engines to a grant](docs/EXTENSIONS.md)
+- [Grant one secret, or one SSH command, at a time](docs/SCOPES.md)
 - [Agent requests and example prompts](examples/agent-prompts/README.md)
 - [Troubleshooting](docs/support.md) · [Privacy](docs/privacy.md) · [Report a security issue](SECURITY.md)
 - [Build and contribute](CONTRIBUTING.md) · [MIT license](LICENSE)

@@ -393,7 +393,7 @@ enum ServerCommands {
 
     // MARK: - Helpers
 
-    private struct AdminClientContext {
+    struct AdminClientContext {
         let client: OpenBaoClient
         let token: String
         let caPEM: String
@@ -401,7 +401,7 @@ enum ServerCommands {
         let mtlsIdentity: String
     }
 
-    private static func makeAdminClient(opts: [String: String]) throws -> AdminClientContext {
+    static func makeAdminClient(opts: [String: String]) throws -> AdminClientContext {
         let addr = try resolveAddress(opts: opts)
         let caCertPath = resolveCACertPath(opts: opts)
         var caPEM = try resolveCAPEM(opts: opts)

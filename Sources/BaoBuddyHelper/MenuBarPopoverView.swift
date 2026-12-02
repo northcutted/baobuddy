@@ -1510,11 +1510,7 @@ struct MenuBarPopoverView: View {
                 if !pending.profile.openbao.namespace.isEmpty {
                     labeledRow("Namespace", value: pending.profile.openbao.namespace, systemImage: "folder.badge.gearshape")
                 }
-                labeledRow(
-                    "Scope",
-                    value: pending.request.scopeDescription(profile: pending.profile),
-                    systemImage: "checkmark.shield"
-                )
+                incomingScope(pending: pending)
                 if !pending.request.why.isEmpty {
                     labeledRow("Reason", value: pending.request.why, systemImage: "text.alignleft")
                 }
@@ -1580,6 +1576,117 @@ struct MenuBarPopoverView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(accent.opacity(0.45), lineWidth: 1)
         )
+    }
+
+    /// What an incoming grant link would give, in full: the bundle it came from, every policy that
+    /// goes on the token (with its raw name, read or write, and a warning when the server profile
+    /// doesn't list it), and for SSH each login with either a shell or the exact command. Nothing
+    /// here is truncated, because the link is untrusted input and this is what the person approves.
+    @ViewBuilder
+    private func incomingScope(pending: PendingMacApproval) -> some View {
+        let request = pending.request
+        let profile = pending.profile
+        VStack(alignment: .leading, spacing: 6) {
+            if let bundleLabel = request.bundleLabel(profile: profile) {
+                labeledRow("Bundle", value: bundleLabel, systemImage: "shippingbox")
+                    .accessibilityIdentifier("approvalBundle")
+            }
+            if request.customPolicies.isEmpty && !profile.openbao.usesCustomPolicies {
+                labeledRow("Scope", value: request.scopeDescription(profile: profile), systemImage: "checkmark.shield")
+            } else {
+                Label("Policies", systemImage: "checkmark.shield")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ForEach(request.policyDetails(profile: profile)) { detail in
+                    incomingPolicyRow(detail)
+                }
+            }
+            if let access = request.sshAccess {
+                Label("SSH certificate", systemImage: "terminal")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ForEach(request.sshDetails(profile: profile)) { host in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(verbatim: "\(host.user)@\(host.host)")
+                            .font(.caption.monospaced())
+                        Spacer(minLength: 6)
+                        Text(verbatim: host.principal)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                switch access {
+                case .shell:
+                    Label("Shell: a full login, not limited to one command", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(MacBaoTheme.elevated)
+                        .accessibilityIdentifier("approvalSSHShell")
+                case let .command(command):
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Runs only this command")
+                            .font(.caption2.weight(.medium))
+                        Text(verbatim: command)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                            .background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .accessibilityIdentifier("approvalCommand")
+                    }
+                }
+            }
+            if request.push || !request.selectedExtensions(profile: profile).isEmpty {
+                let extras = (request.push ? ["GitHub push (1h)"] : [])
+                    + request.selectedExtensions(profile: profile).map { "\($0.displayLabel) [\($0.endpoint)]" }
+                labeledRow("Also", value: extras.joined(separator: ", "), systemImage: "key")
+            }
+        }
+    }
+
+    private func incomingPolicyRow(_ detail: GrantPolicyDetail) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(detail.isNoSecrets ? "No secrets" : (detail.label.isEmpty ? (detail.isUncatalogued ? "Policy not in catalog" : "Policy") : detail.label))
+                        .font(.caption)
+                    let place = [detail.group, detail.path].filter { !$0.isEmpty }.joined(separator: " · ")
+                    if !place.isEmpty {
+                        Text(verbatim: place)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 6)
+                Text(verbatim: detail.name)
+                    .font(.caption.monospaced())
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            switch detail.access {
+            case .write:
+                Label("Write access", systemImage: "square.and.pencil")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(MacBaoTheme.elevated)
+            case .read:
+                Label("Read access", systemImage: "eye")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            case .noSecrets:
+                Label("This policy can't read anything", systemImage: "lock.slash")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            case .unknown:
+                if detail.isUncatalogued {
+                    Label("Not in this server's catalog. The server decides what \(detail.name) allows.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(MacBaoTheme.elevated)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("approvalPolicy-\(detail.name)")
     }
 
     private func runningTasksWarningCard(warning: PendingRemoteTaskWarning) -> some View {

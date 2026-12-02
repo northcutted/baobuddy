@@ -75,19 +75,24 @@ public struct SSHSignParameters: Equatable, Sendable {
     public let validPrincipals: [String]
     public let ttl: String
     public let keyID: String
+    /// A fixed command. When non-empty it is sent as the `force-command` critical option, and the
+    /// certificate that comes back must be checked with `OpenSSHCertificate.verify(expectedCommand:)`.
+    public let command: String
 
     public init(
         role: String,
         publicKey: String,
         validPrincipals: [String],
         ttl: String,
-        keyID: String
+        keyID: String,
+        command: String = ""
     ) {
         self.role = role
         self.publicKey = publicKey
         self.validPrincipals = validPrincipals
         self.ttl = ttl
         self.keyID = keyID
+        self.command = command
     }
 }
 
@@ -302,6 +307,11 @@ public struct OpenBaoClient: Sendable {
         authToken: String,
         parameters: GrantTokenParameters
     ) async throws -> MintedToken {
+        // Never send an empty `policies` list. With a role that has `allowed_policies`, the server
+        // answers an empty list with ALL of them, so a bug upstream would mint the whole boundary.
+        guard !parameters.policies.isEmpty else {
+            throw GrantRequestError.emptyPolicies
+        }
         let body: [String: Any] = [
             "policies": parameters.policies,
             "ttl": parameters.ttl,
@@ -334,13 +344,18 @@ public struct OpenBaoClient: Sendable {
         authToken: String,
         parameters: SSHSignParameters
     ) async throws -> String {
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "public_key": parameters.publicKey,
             "valid_principals": parameters.validPrincipals.joined(separator: ","),
             "ttl": parameters.ttl,
             "cert_type": "user",
             "key_id": parameters.keyID
         ]
+        // No `extensions` are sent. The role's `default_extensions` apply when a request sends none,
+        // so the caller checks the certificate instead of trusting the role.
+        if !parameters.command.isEmpty {
+            body["critical_options"] = ["force-command": parameters.command]
+        }
         let json = try await postJSONObject(
             path: "v1/ssh/sign/\(parameters.role)",
             token: authToken,
@@ -550,6 +565,11 @@ public struct OpenBaoClient: Sendable {
         return try await execute(req)
     }
 
+    internal func delete(path: String, token: String) async throws {
+        let req = makeRequest(path: path, method: "DELETE", token: token, jsonContent: false)
+        _ = try await execute(req)
+    }
+
     internal func post<T: Encodable>(path: String, token: String?, body: T) async throws -> [String: Any] {
         var req = makeRequest(path: path, method: "POST", token: token, jsonContent: true)
         req.httpBody = try JSONEncoder().encode(body)
@@ -626,8 +646,33 @@ public struct OpenSSHCertificate: Equatable, Sendable {
     public let validPrincipals: [String]
     public let validAfter: UInt64
     public let validBefore: UInt64
+    /// Critical options in the order the certificate lists them (`force-command`, `source-address`, ...).
+    public let criticalOptions: [Option]
+    /// Names of the certificate's extensions (`permit-pty`, `permit-port-forwarding`, ...).
+    public let extensions: [String]
+
+    /// One critical option: its name and the raw option data.
+    public struct Option: Equatable, Sendable {
+        public let name: String
+        public let data: Data
+
+        /// The option's value as a string, for options such as `force-command` whose data is one
+        /// SSH string. Nil when the data isn't exactly one well-formed string.
+        public var stringValue: Data? {
+            guard data.count >= 4 else { return nil }
+            var reader = BinaryReader(data)
+            guard let bytes = try? reader.readBytes(), reader.isAtEnd else { return nil }
+            return bytes
+        }
+    }
 
     public static let userCertType: UInt32 = 1
+
+    /// The only extension a command grant may carry. A fixed command still needs a terminal when
+    /// the program does (`docker exec -it`); forwarding and agent extensions are never allowed.
+    public static let permittedCommandExtensions: Set<String> = ["permit-pty"]
+    /// The only critical option, besides `force-command`, a command grant may carry.
+    public static let permittedCommandCriticalOptions: Set<String> = ["force-command", "source-address"]
 
     /// Parses an OpenSSH `ssh-ed25519-cert-v01@openssh.com <base64> [comment]` certificate string.
     public static func parse(_ raw: String) throws -> OpenSSHCertificate {
@@ -656,8 +701,18 @@ public struct OpenSSHCertificate: Equatable, Sendable {
         }
         let validAfter = try cursor.readUInt64()
         let validBefore = try cursor.readUInt64()
-        _ = try cursor.readBytes() // critical_options
-        _ = try cursor.readBytes() // extensions
+        var optionsReader = BinaryReader(try cursor.readBytes())
+        var criticalOptions: [Option] = []
+        while !optionsReader.isAtEnd {
+            let name = try optionsReader.readUTF8String()
+            criticalOptions.append(Option(name: name, data: try optionsReader.readBytes()))
+        }
+        var extensionsReader = BinaryReader(try cursor.readBytes())
+        var extensions: [String] = []
+        while !extensionsReader.isAtEnd {
+            extensions.append(try extensionsReader.readUTF8String())
+            _ = try extensionsReader.readBytes() // extension data
+        }
         _ = try cursor.readBytes() // reserved
         _ = try cursor.readBytes() // signature_key
         _ = try cursor.readBytes() // signature
@@ -668,15 +723,26 @@ public struct OpenSSHCertificate: Equatable, Sendable {
             keyID: keyID,
             validPrincipals: principals,
             validAfter: validAfter,
-            validBefore: validBefore
+            validBefore: validBefore,
+            criticalOptions: criticalOptions,
+            extensions: extensions
         )
     }
 
     /// Confirms the signed certificate is a user cert with the exact approved principals and a
     /// `valid_before` that does not exceed `maxValidBeforeEpoch` (zero positive grace window).
+    ///
+    /// With `expectedCommand` (a fixed-command grant) it also confirms, failing closed, that:
+    /// - `force-command` is present once and equals the approved command byte for byte;
+    /// - no critical option other than `source-address` is present;
+    /// - the extensions are a subset of `permit-pty`.
+    /// The SSH role decides these, not BaoBuddy: a role with an empty `allowed_critical_options`
+    /// allows any option, and a request that sends no `extensions` gets the role's
+    /// `default_extensions`. A shell grant (`expectedCommand` nil) gets no extra checks.
     public func verify(
         expectedPrincipals: [String],
-        maxValidBeforeEpoch: UInt64
+        maxValidBeforeEpoch: UInt64,
+        expectedCommand: String? = nil
     ) throws {
         guard certType == Self.userCertType else {
             throw OpenBaoError.grantMismatch("SSH certificate type \(certType) is not a user certificate")
@@ -697,13 +763,46 @@ public struct OpenSSHCertificate: Equatable, Sendable {
                 "SSH certificate valid_before (\(validBefore)) exceeds the grant deadline (\(maxValidBeforeEpoch)) by \(overrun)s"
             )
         }
+        if let expectedCommand {
+            try verifyFixedCommand(expectedCommand)
+        }
+    }
+
+    private func verifyFixedCommand(_ expectedCommand: String) throws {
+        var seen = Set<String>()
+        var sawForceCommand = false
+        for option in criticalOptions {
+            guard seen.insert(option.name).inserted else {
+                throw OpenBaoError.grantMismatch("SSH certificate lists the critical option '\(OpenBaoClient.safeDetail(option.name))' more than once")
+            }
+            guard Self.permittedCommandCriticalOptions.contains(option.name) else {
+                throw OpenBaoError.grantMismatch(
+                    "SSH certificate carries the critical option '\(OpenBaoClient.safeDetail(option.name))', which a command grant doesn't allow"
+                )
+            }
+            if option.name == "force-command" {
+                guard let value = option.stringValue, Array(value) == Array(expectedCommand.utf8) else {
+                    throw OpenBaoError.grantMismatch("SSH certificate's force-command differs from the approved command")
+                }
+                sawForceCommand = true
+            }
+        }
+        guard sawForceCommand else {
+            throw OpenBaoError.grantMismatch("SSH certificate has no force-command, so it would allow a shell")
+        }
+        for name in extensions where !Self.permittedCommandExtensions.contains(name) {
+            throw OpenBaoError.grantMismatch(
+                "SSH certificate carries the '\(OpenBaoClient.safeDetail(name))' extension; the SSH role's default_extensions must not include it for command grants"
+            )
+        }
     }
 
     /// Convenience overload computing `maxValidBeforeEpoch` from `now + maxTTLSeconds` with zero grace window.
     public func verify(
         expectedPrincipals: [String],
         maxTTLSeconds: Int,
-        now: Date = Date()
+        now: Date = Date(),
+        expectedCommand: String? = nil
     ) throws {
         guard maxTTLSeconds > 0 else {
             throw OpenBaoError.grantMismatch("SSH certificate TTL must be positive")
@@ -713,7 +812,7 @@ public struct OpenSSHCertificate: Equatable, Sendable {
         guard !overflow else {
             throw OpenBaoError.grantMismatch("SSH certificate deadline overflow")
         }
-        try verify(expectedPrincipals: expectedPrincipals, maxValidBeforeEpoch: deadline)
+        try verify(expectedPrincipals: expectedPrincipals, maxValidBeforeEpoch: deadline, expectedCommand: expectedCommand)
     }
 
     /// Encodes a synthetic wire-format `ssh-ed25519-cert-v01@openssh.com` blob (used by Demo Mode and tests).
@@ -724,7 +823,9 @@ public struct OpenSSHCertificate: Equatable, Sendable {
         certType: UInt32 = userCertType,
         keyID: String = "baobuddy-demo",
         serial: UInt64 = 1,
-        comment: String = "baobuddy-demo"
+        comment: String = "baobuddy-demo",
+        criticalOptions: [(name: String, value: String)] = [],
+        extensions: [String] = []
     ) -> String {
         var out = Data()
         func appendBytes(_ data: Data) {
@@ -759,8 +860,33 @@ public struct OpenSSHCertificate: Equatable, Sendable {
         appendBytes(principalsBuf)
         appendUInt64(validAfter)
         appendUInt64(validBefore)
-        appendBytes(Data()) // critical_options
-        appendBytes(Data()) // extensions
+        var optionsBuf = Data()
+        for option in criticalOptions {
+            func appendOptionBytes(_ data: Data) {
+                var len = UInt32(data.count).bigEndian
+                withUnsafeBytes(of: &len) { optionsBuf.append(contentsOf: $0) }
+                optionsBuf.append(data)
+            }
+            appendOptionBytes(Data(option.name.utf8))
+            // Option data is itself one SSH string, or empty for an option without a value.
+            var inner = Data()
+            if !option.value.isEmpty {
+                var innerLen = UInt32(option.value.utf8.count).bigEndian
+                withUnsafeBytes(of: &innerLen) { inner.append(contentsOf: $0) }
+                inner.append(Data(option.value.utf8))
+            }
+            appendOptionBytes(inner)
+        }
+        appendBytes(optionsBuf) // critical_options
+        var extensionsBuf = Data()
+        for name in extensions {
+            for chunk in [Data(name.utf8), Data()] { // name, then empty data
+                var len = UInt32(chunk.count).bigEndian
+                withUnsafeBytes(of: &len) { extensionsBuf.append(contentsOf: $0) }
+                extensionsBuf.append(chunk)
+            }
+        }
+        appendBytes(extensionsBuf) // extensions
         appendBytes(Data()) // reserved
         appendBytes(Data(repeating: 0x33, count: 16)) // signature_key
         appendBytes(Data(repeating: 0x44, count: 16)) // signature

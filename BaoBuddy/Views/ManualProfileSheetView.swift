@@ -401,7 +401,8 @@ struct ManualProfileSheetView: View {
             defaultSelected: newPolicyDefault
         )
         if let index = customPolicies.firstIndex(where: { $0.name == name }) {
-            customPolicies[index] = policy
+            // Group, write variant and path aren't edited here, so the replaced entry's are kept.
+            customPolicies[index] = BaoOpenBaoConfig.mergingScopedFields(of: customPolicies[index], into: policy)
         } else {
             customPolicies.append(policy)
         }
@@ -543,6 +544,7 @@ struct ManualProfileSheetView: View {
         )
 
         if let existingProfile {
+            newProfile.openbao.carryScopedGrantSettings(from: existingProfile.openbao)
             newProfile.openbao.telemetry = existingProfile.openbao.telemetry
             if remote.isConfigured, existingProfile.remoteTargets.count > 1 {
                 newProfile.remoteTargets = [remote] + existingProfile.remoteTargets.dropFirst()

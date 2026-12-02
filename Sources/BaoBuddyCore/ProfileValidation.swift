@@ -175,15 +175,41 @@ extension BaoProfile {
         try identifier(cfg.keyPrefix, "policies.key_prefix", allowEmpty: true)
         try identifier(cfg.keyWriteSuffix, "policies.key_write_suffix", allowEmpty: true)
 
+        // Every policy `name` and every non-empty `write` is unique across the whole catalog, ignoring
+        // case, because Vault lowercases policy names and a write variant is a policy in its own right.
         var seenPolicies = Set<String>()
         for policy in openbao.grantPolicies {
             try identifier(policy.name, "grant_policies.name")
             try plain(policy.label, "grant_policies.label")
             try plain(policy.description, "grant_policies.description")
-            guard seenPolicies.insert(policy.name).inserted else {
+            try plain(policy.group, "grant_policies.group")
+            try plain(policy.path, "grant_policies.path")
+            guard policy.group.count <= ScopedGrantRules.maxGroupLength else {
+                throw ProfileError.invalidField("grant_policies.group", "must be \(ScopedGrantRules.maxGroupLength) characters or fewer")
+            }
+            guard policy.path.count <= ScopedGrantRules.maxPathLength else {
+                throw ProfileError.invalidField("grant_policies.path", "must be \(ScopedGrantRules.maxPathLength) characters or fewer")
+            }
+            guard !ScopedGrantRules.isReservedPolicyName(policy.name) else {
+                throw ProfileError.invalidField("grant_policies.name", "'\(policy.name)' is never granted")
+            }
+            guard seenPolicies.insert(policy.name.lowercased()).inserted else {
                 throw ProfileError.duplicateName("policy", policy.name)
             }
+            if !policy.write.isEmpty {
+                try identifier(policy.write, "grant_policies.write")
+                guard policy.write.lowercased() != policy.name.lowercased() else {
+                    throw ProfileError.invalidField("grant_policies.write", "'\(policy.write)' must differ from the policy's name")
+                }
+                guard !ScopedGrantRules.isReservedPolicyName(policy.write) else {
+                    throw ProfileError.invalidField("grant_policies.write", "'\(policy.write)' is never granted")
+                }
+                guard seenPolicies.insert(policy.write.lowercased()).inserted else {
+                    throw ProfileError.duplicateName("policy", policy.write)
+                }
+            }
         }
+        try validateScopedGrantSettings(seenPolicies: seenPolicies)
         var seenKeys = Set<String>()
         for key in openbao.keys {
             try identifier(key.name, "keys.name")
@@ -257,6 +283,85 @@ extension BaoProfile {
             let normalizedName = target.displayName.lowercased()
             guard seenRemoteNames.insert(normalizedName).inserted else {
                 throw ProfileError.duplicateName("remote target", target.displayName)
+            }
+        }
+
+        // Bundles are parsed last, because they name hosts, keys, policies and extensions that the
+        // checks above have just confirmed.
+        for bundle in openbao.bundles {
+            do {
+                try GrantRequest.validateBundleRequest(bundle.request, in: self)
+            } catch {
+                throw ProfileError.invalidField("bundles.request", "bundle '\(bundle.id)': \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Patterns, the no-secrets policy, personal-token policies and bundle metadata. The names
+    /// they refer to come from the catalog, whose lower-cased names and writes are `seenPolicies`.
+    private func validateScopedGrantSettings(seenPolicies: Set<String>) throws {
+        let config = openbao
+        let hasCatalog = !config.grantPolicies.isEmpty
+        if !config.grantPolicyPatterns.isEmpty || !config.noSecretsPolicy.isEmpty {
+            guard hasCatalog else {
+                throw ProfileError.invalidField(
+                    "openbao.grant_policy_patterns",
+                    "grant_policy_patterns and no_secrets_policy need a non-empty grant_policies catalog"
+                )
+            }
+        }
+        guard config.grantPolicyPatterns.count <= ScopedGrantRules.maxPatterns else {
+            throw ProfileError.invalidField("openbao.grant_policy_patterns", "at most \(ScopedGrantRules.maxPatterns) patterns")
+        }
+        for pattern in config.grantPolicyPatterns where !ScopedGrantRules.isValidPolicyPattern(pattern) {
+            throw ProfileError.invalidField(
+                "openbao.grant_policy_patterns",
+                "'\(pattern)' must use letters, digits, . _ - @ : and * with at least \(ScopedGrantRules.minLiteralPrefix) literal characters before the first *"
+            )
+        }
+        if !config.noSecretsPolicy.isEmpty {
+            guard ProfileText.isIdentifier(config.noSecretsPolicy) else {
+                throw ProfileError.invalidField("openbao.no_secrets_policy", "'\(config.noSecretsPolicy)' must be ASCII letters, digits, or . _ - @ :")
+            }
+            guard !ScopedGrantRules.isReservedPolicyName(config.noSecretsPolicy) else {
+                throw ProfileError.invalidField("openbao.no_secrets_policy", "'\(config.noSecretsPolicy)' is never granted")
+            }
+            guard !seenPolicies.contains(config.noSecretsPolicy.lowercased()) else {
+                throw ProfileError.invalidField("openbao.no_secrets_policy", "'\(config.noSecretsPolicy)' must not be one of the catalog's policies")
+            }
+        }
+        if !config.personalTokenPolicies.isEmpty {
+            guard hasCatalog else {
+                throw ProfileError.invalidField("openbao.personal_token_policies", "needs a non-empty grant_policies catalog")
+            }
+            guard config.personalTokenPolicies.count <= ScopedGrantRules.maxPersonalTokenPolicies else {
+                throw ProfileError.invalidField("openbao.personal_token_policies", "at most \(ScopedGrantRules.maxPersonalTokenPolicies) policies")
+            }
+            for name in config.personalTokenPolicies {
+                guard config.grantPolicies.contains(where: { $0.name == name || (!$0.write.isEmpty && $0.write == name) }) else {
+                    throw ProfileError.invalidField("openbao.personal_token_policies", "'\(name)' isn't a policy or write policy in grant_policies")
+                }
+            }
+        }
+        guard config.bundles.count <= ScopedGrantRules.maxBundles else {
+            throw ProfileError.invalidField("openbao.bundles", "at most \(ScopedGrantRules.maxBundles) bundles")
+        }
+        var seenBundles = Set<String>()
+        for bundle in config.bundles {
+            guard ProfileText.isIdentifier(bundle.id) else {
+                throw ProfileError.invalidField("bundles.id", "'\(bundle.id)' must be ASCII letters, digits, or . _ - @ :")
+            }
+            guard ProfileText.isPlain(bundle.label), bundle.label.count <= ScopedGrantRules.maxBundleLabelLength else {
+                throw ProfileError.invalidField("bundles.label", "plain text of \(ScopedGrantRules.maxBundleLabelLength) characters or fewer")
+            }
+            guard ProfileText.isPlain(bundle.description), bundle.description.count <= ScopedGrantRules.maxBundleDescriptionLength else {
+                throw ProfileError.invalidField("bundles.description", "plain text of \(ScopedGrantRules.maxBundleDescriptionLength) characters or fewer")
+            }
+            guard ProfileText.isPlain(bundle.request) else {
+                throw ProfileError.invalidField("bundles.request", "contains control or invisible formatting characters")
+            }
+            guard seenBundles.insert(bundle.id.lowercased()).inserted else {
+                throw ProfileError.duplicateName("bundle", bundle.id)
             }
         }
     }

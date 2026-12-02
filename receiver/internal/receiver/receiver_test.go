@@ -524,3 +524,50 @@ func TestHTTPAmbiguousErrorsAndMalformedLookupPreserveStateAcrossRevokeStatusCle
 		t.Fatal(".grant.json should be deleted once revocation/expiry is confirmed")
 	}
 }
+
+func TestAllowedPolicyGlobsAcceptMatchingPolicies(t *testing.T) {
+	item := goodToken()
+	item.Policies = []string{"default", "item-lab.router", "item-lab.router-write"}
+	mixed := goodToken()
+	mixed.Policies = []string{"read", "item-lab.router"}
+	outside := goodToken()
+	outside.Policies = []string{"item-lab.router", "admin"}
+	lookalike := goodToken()
+	lookalike.Policies = []string{"my-item-lab"}
+	identity := goodToken()
+	identity.Policies = []string{"item-a"}
+	identity.IdentityPolicies = []string{"admin"}
+	fake := &fakeOpenBao{tokens: map[string]openbao.TokenInfo{
+		"s.item": item, "s.mixed": mixed, "s.outside": outside, "s.lookalike": lookalike, "s.identity": identity,
+	}}
+	rcv, _ := newTestReceiver(t, fake, func(c *config.Config) {
+		c.AllowedPolicies = []string{"read"}
+		c.AllowedPolicyGlobs = []string{"item-*"}
+	})
+	for token, wantOK := range map[string]bool{"s.item": true, "s.mixed": true, "s.outside": false, "s.lookalike": false, "s.identity": false} {
+		_, err := rcv.Install(context.Background(), strings.NewReader(token+"\n\n\n"))
+		if (err == nil) != wantOK {
+			t.Errorf("%s: accepted=%v, want %v (%v)", token, err == nil, wantOK, err)
+		}
+	}
+}
+
+func TestPolicyGlobsAloneTurnTheCheckOn(t *testing.T) {
+	item := goodToken()
+	item.Policies = []string{"item-a"}
+	other := goodToken()
+	other.Policies = []string{"admin"}
+	fake := &fakeOpenBao{tokens: map[string]openbao.TokenInfo{"s.item": item, "s.other": other}}
+	rcv, _ := newTestReceiver(t, fake, func(c *config.Config) { c.AllowedPolicyGlobs = []string{"item-*"} })
+	if _, err := rcv.Install(context.Background(), strings.NewReader("s.other\n\n\n")); err == nil {
+		t.Fatal("a policy outside the globs must be rejected when only globs are set")
+	}
+	if _, err := rcv.Install(context.Background(), strings.NewReader("s.item\n\n\n")); err != nil {
+		t.Fatalf("a matching policy must pass: %v", err)
+	}
+	// With neither list set, the check stays off, as before.
+	open, _ := newTestReceiver(t, fake, nil)
+	if _, err := open.Install(context.Background(), strings.NewReader("s.other\n\n\n")); err != nil {
+		t.Fatalf("with no policy lists the check is off: %v", err)
+	}
+}

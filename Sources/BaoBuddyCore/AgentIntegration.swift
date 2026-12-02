@@ -32,9 +32,19 @@ public enum BaoAgentPrompts {
                 items.append(URLQueryItem(name: "remote_host_key_fp", value: hostKeyFP))
             }
         }
-        items.append(URLQueryItem(name: "r", value: request.canonicalText))
         components.queryItems = items
+        // The request text can carry a command with `&`, `=`, `+`, `%`, quotes or `;`. URLComponents
+        // leaves some of those unescaped in a query value, so `r` is escaped here, leaving only
+        // letters, digits and `-._~`, and added after the other items.
+        let query = (components.percentEncodedQuery.map { $0 + "&" } ?? "") + "r=" + percentEncodeStrictly(request.canonicalText)
+        components.percentEncodedQuery = query
         return components.string ?? "baobuddy://grant"
+    }
+
+    /// Percent-encodes everything except RFC 3986 unreserved characters (`A-Za-z0-9-._~`).
+    static func percentEncodeStrictly(_ text: String) -> String {
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        return text.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
     }
 
     /// Generates a drop-in `.mcp.json` / Claude Code / Cursor MCP configuration snippet.
@@ -64,6 +74,59 @@ public enum BaoAgentPrompts {
         """
     }
 
+    /// Lines that describe a profile's policy catalog, patterns, bundles, no-secrets policy and
+    /// fixed-command setting, for the agent rules file.
+    static func catalogSection(_ profile: BaoProfile) -> String {
+        let config = profile.openbao
+        var lines: [String] = []
+        func describe(_ policy: BaoBuddyPolicy) -> String {
+            var text = "`\(policy.name)`"
+            if !policy.path.isEmpty { text += " (covers `\(policy.path)`)" }
+            if !policy.write.isEmpty { text += ", write variant `\(policy.write)` *(elevated)*" }
+            if policy.elevated { text += " *(elevated)*" }
+            return text
+        }
+        let groups = Dictionary(grouping: config.grantPolicies, by: \.group)
+        let groupNames = config.grantPolicies.map(\.group).reduce(into: [String]()) { names, group in
+            if !names.contains(group) { names.append(group) }
+        }
+        if groups.keys.contains(where: { !$0.isEmpty }) {
+            lines.append("- Available policies, by group (a policy name is read access; a write variant is a separate policy and always elevated; \"read and write\" means naming both):")
+            for group in groupNames {
+                let entries = (groups[group] ?? []).map(describe).joined(separator: ", ")
+                lines.append("  - \(group.isEmpty ? "ungrouped" : group): \(entries)")
+            }
+        } else {
+            lines.append("- Available policies: \(config.grantPolicies.map(describe).joined(separator: ", ")). A write variant is a separate policy and always elevated; \"read and write\" means naming both.")
+        }
+        if !config.grantPolicyPatterns.isEmpty {
+            let patterns = config.grantPolicyPatterns.map { "`\($0)`" }.joined(separator: ", ")
+            lines.append("- Policies matching \(patterns) may also be named, one per stored item. The approval screen flags them as not in the catalog and marks the request elevated; the server decides whether they exist.")
+        }
+        if !config.noSecretsPolicy.isEmpty {
+            lines.append("- `policies: [\"none\"]` selects the no-secrets policy `\(config.noSecretsPolicy)`, which grants nothing. Use it when you only need `ssh`, a GitHub push token or an extension, and no secret; it can't be requested alone.")
+        }
+        if !config.bundles.isEmpty {
+            lines.append("- Bundles (pass `bundle` with an id, plus at most `hours` and `why`):")
+            for bundle in config.bundles {
+                let note = bundle.description.isEmpty ? "" : ": \(bundle.description)"
+                lines.append("  - `\(bundle.id)` — \(bundle.displayLabel)\(note) (`\(bundle.request)`)")
+            }
+        }
+        if !config.ssh.hosts.isEmpty {
+            let hosts = config.ssh.hosts.map { "`\($0.name)`" }.joined(separator: ", ")
+            switch config.ssh.commands {
+            case .allowed:
+                lines.append("- SSH hosts \(hosts). Pass `command` to limit the certificate to that one command (printable ASCII, at most 256 bytes) instead of a shell. A command limits what is started, not what that program can do: `docker exec -it x sh` is a shell.")
+            case .required:
+                lines.append("- SSH hosts \(hosts). Every SSH request needs a `command`; this profile never grants shells. A command limits what is started, not what that program can do.")
+            case .off:
+                lines.append("- SSH hosts \(hosts). Fixed commands are turned off, so SSH grants are shells.")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
     /// Generates a tailored `AGENTS.md` / `CLAUDE.md` rule block for an active profile (or generic defaults).
     public static func renderAgentsMarkdown(profile: BaoProfile? = nil) -> String {
         let serverLine: String
@@ -76,11 +139,7 @@ public enum BaoAgentPrompts {
             serverLine = "Active OpenBao / Vault server: **\(profile.displayName)** (`\(profile.openbao.address)`)\(nsSuffix)."
 
             if profile.openbao.usesCustomPolicies {
-                let items = profile.openbao.grantPolicies.map { pol -> String in
-                    let tag = pol.elevated ? " *(elevated)*" : ""
-                    return "`\(pol.name)`\(tag)"
-                }.joined(separator: ", ")
-                policySection = "- Available policies: \(items)."
+                policySection = Self.catalogSection(profile)
             } else {
                 policySection = "- Standard policies: read (`\(profile.openbao.policies.read)`), write (`\(profile.openbao.policies.write)`)."
             }
@@ -125,7 +184,7 @@ public enum BaoAgentPrompts {
 
         1. **Never ask the user to paste passwords, static Vault tokens, or API keys in chat.**
         2. **Check status first**: Call `baobuddy_status` (or run `bao-buddy status`) before requesting a new grant.
-        3. **Request least-privilege access**: Call `baobuddy_request_grant` with the smallest set of policies and shortest duration (`hours`) needed:
+        3. **Request the narrowest scope that does the job**: Call `baobuddy_request_grant` with the smallest set of policies and shortest duration (`hours`) needed. Prefer one item's policy over a group, read over write, a fixed `command` over a shell, and a `bundle` when one fits:
         \(policySection)
         \(auditNote)
         \(remoteNote)
@@ -402,6 +461,7 @@ public struct BaoMCPServer: Sendable {
     private func handleRequestGrant(id: Any, args: [String: Any]) async throws -> [String: Any] {
         let profile = try await resolveProfile(args)
         let target = try Self.targetArg(args, default: profile.hasRemoteTarget ? .t3 : .mac, profile: profile)
+        let hoursGiven = args["hours"] != nil && !(args["hours"] is NSNull)
         let hours = try Self.intArg(args, "hours", default: 2)
         let write = try Self.boolArg(args, "write", default: false)
         let policies = try Self.stringArrayArg(args, "policies")
@@ -409,25 +469,61 @@ public struct BaoMCPServer: Sendable {
         let sshHosts = try Self.stringArrayArg(args, "ssh")
         let extensionIDs = try Self.stringArrayArg(args, "extensions")
         let why = try Self.stringArg(args, "why", default: "")
+        let bundleID = try Self.stringArg(args, "bundle", default: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let command = try Self.stringArg(args, "command", default: "").trimmingCharacters(in: .whitespacesAndNewlines)
         let mode = try Self.stringArg(args, "mode", default: "open_ui").lowercased()
 
-        // Same rule as deep links: an agent may only name policies from the profile's catalog.
-        if !policies.isEmpty && !profile.openbao.usesCustomPolicies {
-            throw GrantRequestError.policiesNeedCatalog
+        let request: GrantRequest
+        var requestedPolicies = policies
+        if !bundleID.isEmpty {
+            // A bundle is a pre-written scope: it stands alone, with at most hours and why.
+            guard ProfileText.isIdentifier(bundleID) else {
+                throw BaoMCPArgumentError("bundle must be one of the profile's bundle ids")
+            }
+            if !policies.isEmpty || write || !keys.isEmpty || !sshHosts.isEmpty || !extensionIDs.isEmpty || !command.isEmpty {
+                throw BaoMCPArgumentError("bundle can only be combined with hours and why")
+            }
+            var text = "BUNDLE=\(bundleID)"
+            if hoursGiven { text += " HOURS=\(hours)" }
+            if !why.isEmpty { text += " WHY=\(why)" }
+            request = try GrantRequest.parse(requestString: text, target: target, profile: profile, allowUncataloguedPolicies: false)
+            requestedPolicies = []
+        } else {
+            // Same rule as deep links: an agent may only name policies the catalog lists or its
+            // patterns match. `none` is the profile's no-secrets policy; `all` and the like are not
+            // available to an agent, which should ask for the narrowest scope.
+            var customPolicies: [String] = []
+            if !policies.isEmpty {
+                guard profile.openbao.usesCustomPolicies else {
+                    throw GrantRequestError.policiesNeedCatalog
+                }
+                for name in policies where name.lowercased() != "none" && !ProfileText.isIdentifier(name) {
+                    throw GrantRequestError.unknownPolicy(name, profile.openbao.grantPolicies.map(\.name))
+                }
+                if policies.contains(where: { $0.lowercased() == "none" }) {
+                    guard !profile.openbao.noSecretsPolicy.isEmpty else {
+                        throw GrantRequestError.noSecretsNotConfigured
+                    }
+                }
+                for name in policies where ["all", "yes", "no"].contains(name.lowercased()) {
+                    throw GrantRequestError.unknownPolicy(name, profile.openbao.grantPolicies.map(\.name))
+                }
+                customPolicies = try GrantRequest.resolvePolicyNames(policies.joined(separator: ","), profile: profile)
+            }
+            request = GrantRequest(
+                target: target,
+                hours: hours,
+                write: write,
+                keys: keys,
+                sshHosts: sshHosts,
+                push: false,
+                customPolicies: customPolicies,
+                why: why,
+                extensions: extensionIDs,
+                command: command
+            )
+            try request.validate(against: profile)
         }
-
-        let request = GrantRequest(
-            target: target,
-            hours: hours,
-            write: write,
-            keys: keys,
-            sshHosts: sshHosts,
-            push: false,
-            customPolicies: policies,
-            why: why,
-            extensions: extensionIDs
-        )
-        try request.validate(against: profile)
 
         let deepLink = BaoAgentPrompts.buildGrantDeepLink(profile: profile, request: request)
         var openedUI = false
@@ -441,7 +537,8 @@ public struct BaoMCPServer: Sendable {
         } else if !profile.displayName.isEmpty {
             cliParts += ["--profile", profile.displayName]
         }
-        cliParts += ["--on", target == .t3 ? "remote" : "local", "--hours", "\(request.hours)"]
+        cliParts += ["--on", target == .t3 ? "remote" : "local"]
+        if bundleID.isEmpty || hoursGiven { cliParts += ["--hours", "\(request.hours)"] }
         if target == .t3, profile.hasRemoteTarget {
             cliParts += ["--target-id", profile.t3Granter.id]
             cliParts += ["--target-ssh", profile.t3Granter.sshDestination]
@@ -450,11 +547,14 @@ public struct BaoMCPServer: Sendable {
                 cliParts += ["--target-host-key-fp", hostKeyFP]
             }
         }
-        if !policies.isEmpty { cliParts += ["--policies", policies.joined(separator: ",")] }
+        if !bundleID.isEmpty { cliParts += ["--bundle", request.bundle] }
+        if !requestedPolicies.isEmpty { cliParts += ["--policies", requestedPolicies.joined(separator: ",")] }
         if write { cliParts += ["--write", "1"] }
         if !keys.isEmpty { cliParts += ["--keys", keys.joined(separator: ",")] }
         if !sshHosts.isEmpty { cliParts += ["--ssh", sshHosts.joined(separator: ",")] }
         if !extensionIDs.isEmpty { cliParts += ["--ext", extensionIDs.joined(separator: ",")] }
+        // `--cmd=<text>` keeps a command that starts with `-` from being read as another flag.
+        if !request.command.isEmpty { cliParts += ["--cmd=\(request.command)"] }
         if !request.why.isEmpty { cliParts += ["--why", request.why] }
 
         return toolSuccess(id: id, json: [
@@ -467,6 +567,9 @@ public struct BaoMCPServer: Sendable {
             "elevated": request.isElevated(profile: profile),
             "summary": request.summary(profile: profile),
             "policies": request.openBaoPolicies(profile: profile),
+            "uncatalogued_policies": request.uncataloguedPolicies(profile: profile),
+            "bundle": request.bundle,
+            "command": request.command,
             "deep_link": deepLink,
             "cli_command": cliParts.map(Self.shellQuote).joined(separator: " "),
             "next_step": openedUI
@@ -664,16 +767,42 @@ public struct BaoMCPServer: Sendable {
             dict["namespace"] = profile.openbao.namespace
         }
         if profile.openbao.usesCustomPolicies {
-            dict["policies"] = profile.openbao.grantPolicies.map { [
-                "name": $0.name,
-                "label": $0.displayLabel,
-                "elevated": $0.elevated
-            ] as [String: Any] }
+            dict["policies"] = profile.openbao.grantPolicies.map { policy -> [String: Any] in
+                var entry: [String: Any] = [
+                    "name": policy.name,
+                    "label": policy.displayLabel,
+                    "elevated": policy.elevated
+                ]
+                if !policy.group.isEmpty { entry["group"] = policy.group }
+                if !policy.write.isEmpty { entry["write_policy"] = policy.write }
+                if !policy.path.isEmpty { entry["path"] = policy.path }
+                return entry
+            }
+            if !profile.openbao.grantPolicyPatterns.isEmpty {
+                dict["policy_patterns"] = profile.openbao.grantPolicyPatterns
+            }
+            if !profile.openbao.noSecretsPolicy.isEmpty {
+                dict["no_secrets_policy"] = profile.openbao.noSecretsPolicy
+            }
+            if !profile.openbao.bundles.isEmpty {
+                dict["bundles"] = profile.openbao.bundles.map { [
+                    "id": $0.id,
+                    "label": $0.displayLabel,
+                    "description": $0.description,
+                    "request": $0.request
+                ] as [String: Any] }
+            }
         } else {
             dict["policies"] = [
                 ["name": profile.openbao.policies.read, "label": "Read", "elevated": false],
                 ["name": profile.openbao.policies.write, "label": "Write", "elevated": true]
             ]
+        }
+        if !profile.openbao.ssh.hosts.isEmpty {
+            dict["ssh"] = [
+                "commands": profile.openbao.ssh.commands.rawValue,
+                "hosts": profile.openbao.ssh.hosts.map { ["name": $0.name, "user": $0.user] }
+            ] as [String: Any]
         }
         let extensions = profile.openbao.enabledExtensions
         if !extensions.isEmpty {
@@ -728,7 +857,7 @@ public struct BaoMCPServer: Sendable {
             ],
             [
                 "name": "baobuddy_request_grant",
-                "description": "Request a scoped, time-boxed OpenBao/Vault grant requiring human Touch ID / Face ID approval. Validates policies, max TTL, and audit reason rules. Never returns raw tokens.",
+                "description": "Request a scoped, time-boxed OpenBao/Vault grant requiring human Touch ID / Face ID approval. Validates policies, max TTL, and audit reason rules. Ask for the narrowest scope: one item's policy before a group, read before write, a fixed command before a shell, a bundle when one fits. policies may name catalog policies, names matching the profile's policy_patterns, or none (the no-secrets policy, with ssh or extensions). Never returns raw tokens.",
                 "inputSchema": [
                     "type": "object",
                     "properties": [
@@ -740,6 +869,14 @@ public struct BaoMCPServer: Sendable {
                         "write": ["type": "boolean"],
                         "keys": ["type": "array", "items": ["type": "string"]],
                         "ssh": ["type": "array", "items": ["type": "string"]],
+                        "command": [
+                            "type": "string",
+                            "description": "With ssh: the one command the SSH certificate may run (printable ASCII, at most 256 bytes). It limits what is started, not what that program can do. Prefer it to a shell."
+                        ],
+                        "bundle": [
+                            "type": "string",
+                            "description": "ID of one of the profile's bundles, a pre-written scope. Combine only with hours and why."
+                        ],
                         "extensions": [
                             "type": "array",
                             "items": ["type": "string"],

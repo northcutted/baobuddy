@@ -112,10 +112,19 @@ public struct GrantOrchestrator: Sendable {
         }
     }
 
-    /// The request a 15-minute personal token covers: read and write plus every key, or the
-    /// default-selected policies for a profile with a custom policy catalog.
+    /// The request a 15-minute personal token covers: read and write plus every key, the
+    /// default-selected policies for a profile with a custom policy catalog, or exactly the
+    /// catalog's `personal_token_policies` when the profile lists them.
     public func personalTokenRequest(why: String) -> GrantRequest {
-        GrantRequest(
+        if profile.openbao.usesCustomPolicies, !profile.openbao.personalTokenPolicies.isEmpty {
+            return GrantRequest(
+                target: .mac,
+                hours: 1,
+                customPolicies: profile.openbao.personalTokenPolicies,
+                why: why
+            )
+        }
+        return GrantRequest(
             target: .mac,
             hours: 1,
             write: true,
@@ -365,11 +374,18 @@ public struct GrantOrchestrator: Sendable {
                         publicKey: sshPubKey,
                         validPrincipals: principals,
                         ttl: "\(remainingSeconds)s",
-                        keyID: keyID
+                        keyID: keyID,
+                        command: request.command
                     )
                 )
+                // A failure here (a wrong command, an extra critical option, a forwarding extension)
+                // leaves the certificate undelivered and revokes the grant through the catch below.
                 let parsedCert = try OpenSSHCertificate.parse(signed)
-                try parsedCert.verify(expectedPrincipals: principals, maxValidBeforeEpoch: grantDeadlineEpoch)
+                try parsedCert.verify(
+                    expectedPrincipals: principals,
+                    maxValidBeforeEpoch: grantDeadlineEpoch,
+                    expectedCommand: request.command.isEmpty ? nil : request.command
+                )
                 sshCert = signed
             } else {
                 sshCert = ""

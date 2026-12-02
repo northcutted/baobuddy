@@ -37,10 +37,11 @@ signed a JWT. It doesn't learn what the user saw.
 | Property | Enforced by |
 | --- | --- |
 | A registered device key signed the sign-in JWT | Server |
-| Policies are within the token role's `allowed_policies` | Server |
+| Policies are within the token role's `allowed_policies` or `allowed_policies_glob` | Server |
 | TTL is within the role's `token_explicit_max_ttl` | Server |
 | The grant is orphan and non-renewable | Server role settings. The app also checks every minted token and revokes it on a mismatch. |
 | The grant has exactly the policies, duration, and target the user approved | **App only** |
+| A fixed SSH command is in the certificate, with nothing wider | The SSH role signs it. **The app checks the signed certificate** and revokes the grant if it differs |
 
 **Consequence:** anyone who can make the Secure Enclave key sign with one biometric approval can
 mint any policy in `allowed_policies` for up to the role's maximum TTL. Keep `allowed_policies`
@@ -60,11 +61,11 @@ can write any `scope`.
 | Network attacker between the device and OpenBao | Mitigated when TLS is pinned | With `ca_pem` set, TLS is pinned to that certificate or CA. A CA pin still checks hostname and expiry; an exact leaf-certificate pin is the trust decision by itself (the handshake proves the server holds that key), so hostname and expiry aren't checked and rotation means updating `ca_pem`. With `ca_pem` empty, the system CA store is trusted, and the app shows "TLS not pinned". Plain `http://` is refused except for loopback addresses (including before admin/export requests), and HTTP redirects are never followed, so credentials can't be forwarded to another host. |
 | Cross-server JWT replay or bearer disclosure | Mitigated | Every deployment uses a dedicated Secure Enclave key (`signing-key.v3.<hash>`) derived from the full trust-domain binding `(origin, base path, namespace, TLS CA/leaf pin, mTLS client identity)` plus JWT mount with no implicit fallback to an unscoped legacy key, and a matching trust-domain-bound audience (`baobuddy://<host[:port]>[/ns/<ns>]/auth/<mount>[?base=<path>&mtls=<hash>&pin=<hash>]`). BaoBuddy refuses to sign an empty or mismatched `baobuddy://` audience. Local macOS Keychain grants and artifacts use the same trust-domain binding (`openbao-grant.<v3-hash>` / `openbao-grant-artifact.<v3-hash>`), so distinct backends routed by path, TLS pin, or mTLS identity never share signing keys, audiences, or bearer tokens. Deliberate trust changes (rotating a pinned leaf certificate, changing `ca_pem`, or switching `mtls_client_identity`) create a new trust domain and require re-enrolling the new scoped device key and updating `bound_audiences`. |
 | Replay of a sniffed sign-in JWT | Partly mitigated | The JWT is valid for 30 seconds, and `server-setup` sets 5 s leeways (Vault's defaults would allow about 3 minutes). OpenBao doesn't check `jti`, so a JWT captured inside TLS could be replayed within that window. TLS pinning makes capture hard. |
-| Malicious `baobuddy://` link | Mitigated | Links only pre-fill the approval sheet and never approve. Without a `grant_policies` catalog, a link can't name policies. Links bind exact profile and remote-target IDs (with server/mount/namespace verification), reject ambiguous display names and conflicting endpoint/mount/namespace hints, and never fall back to another server or host. A link never changes the saved active server, and links are ignored while an approval is in progress. |
+| Malicious `baobuddy://` link | Mitigated | Links only pre-fill the approval sheet and never approve. Without a `grant_policies` catalog, a link can't name policies. Links bind exact profile and remote-target IDs (with server/mount/namespace verification), reject ambiguous display names and conflicting endpoint/mount/namespace hints, and never fall back to another server or host. A link never changes the saved active server, and links are ignored while an approval is in progress. With a catalog, a link can also name policies that match `grant_policy_patterns`; the approval screen flags each one as not in the catalog and treats the request as elevated. The sheet always lists every policy and SSH login and shows a fixed command in full, and `root` and `default` are never accepted. |
 | Malicious profile import (QR code, `baobuddy://import` link, pasted JSON) | Mitigated | Imports are validated (canonical endpoint URLs without userinfo/query/fragment/percent-escapes), shown for confirmation with the server address, and flagged when they turn on telemetry, leave TLS unpinned, use a non-deployment-bound audience, define SSH principals, or replace an existing profile (listing changed pins, host keys, SSH role/principals, and endpoints). An imported profile's `id` is never trusted, so it can't take over another profile, including a managed one. |
 | Misleading profile text (labels, bidi characters) | Mitigated | Imported and MDM profiles reject control and invisible formatting characters, and so do policy names typed into the CLI or sent by an agent. Policy names, server identity/base path/namespace, and SSH signing roles & exact principals are always shown in prompts and signed scopes. Server error text is stripped of formatting characters and never echoes a non-JSON body or URL credentials. |
 | Prompt-injected AI agent | Partly mitigated | See [AI agents and the MCP server](#ai-agents-and-the-mcp-server). |
-| Misconfigured token role or SSH CA (renewable, wrong policies, long TTL) | Mitigated | Every minted token is checked for exact policies, orphan status, non-renewal, and TTL. A single conservative grant deadline is anchored before token creation, remaining TTL is recomputed right before SSH signing, and returned SSH certificates are parsed and verified with zero positive grace window (`validBefore <= grantDeadline`); any mismatch revokes the grant before delivery. |
+| Misconfigured token role or SSH CA (renewable, wrong policies, long TTL) | Mitigated | Every minted token is checked for exact policies, orphan status, non-renewal, and TTL. A single conservative grant deadline is anchored before token creation, remaining TTL is recomputed right before SSH signing, and returned SSH certificates are parsed and verified with zero positive grace window (`validBefore <= grantDeadline`); any mismatch revokes the grant before delivery. A fixed-command certificate must carry exactly the approved `force-command`, no critical option but `source-address`, and no extension but `permit-pty`. |
 | Compromised remote host | Partly mitigated | The host receives the grant and can use it until it expires. Before SSH delivery, the approving device requires a non-empty accessor and atomically persists it under a cross-process file lock scoped to `(profile, issuer, target)` (failing closed and revoking the newly minted token if persistence fails). Revocation revokes all live accessors for that target through OpenBao without trusting the host, never inferring legacy untargeted records onto today's target. SSH command output is bounded and timeouts terminate child processes cleanly. SSH certificates can't be revoked and last at most as long as the grant. |
 | Same-user malware on macOS | **Not mitigated** | See [Limitations on macOS](#limitations-on-macos). |
 | Malware on a jailbroken iPhone, or a compromised OS | Out of scope | |
@@ -196,6 +197,33 @@ revoking the grant by token or accessor removes them). Validation rejects contro
 Limits: the server sees only the policies, not which extension the user picked; credentials
 without a lease (STS sessions, unleased PKI certificates) outlive a revoked grant until their own
 TTL; and local copies sit in the login keychain with the same same-user exposure as the grant.
+
+### Scoped grants
+
+[Scoped grants](SCOPES.md) narrow what a grant carries. They add input from links and agents, so
+these checks apply:
+
+- A link or an agent may name only catalog policies (read or write) and names that match a
+  profile pattern. A pattern needs three literal characters before its first `*`, so `*` alone is
+  refused. A matching name is "uncatalogued": the screen warns, shows the raw name, and the
+  request is elevated. The server's token role, not the pattern, decides whether it exists.
+  `root` and `default` are refused everywhere, and an empty policy list is never sent, because a
+  role with `allowed_policies` would answer it with all of them.
+- A command is untrusted text. It is limited to printable ASCII, 256 bytes, no `WHY=`. It is
+  shown in full on the approval screen (the only place Face ID users see it), appears in the
+  Touch ID prompt on the Mac and the signed `scope` claim,
+  and is compared byte for byte with the certificate the server returns. The check fails closed:
+  the certificate isn't delivered and the grant is revoked.
+- The SSH role decides what it signs. An empty `allowed_critical_options` allows any option, and
+  a request with no `extensions` gets the role's `default_extensions`, so the app can't ask for
+  none. That is why the certificate is checked, and why a role whose defaults include a
+  forwarding extension makes every command grant fail until it is fixed.
+
+Limits: a fixed command limits what is started, not what that program can do (`docker exec -it
+x sh` is a shell); a grant can't be narrower than one stored item; every process on the
+receiving account can use an active grant or certificate; an app from before this feature
+reads `POLICIES=none` in a catalog profile as "no policies given" and uses the defaults, which
+is why BaoBuddy's links name the no-secrets policy instead.
 
 ### Concurrent admin changes
 
