@@ -82,6 +82,11 @@ type Config struct {
 	MaxTTLSeconds int `json:"max_ttl_seconds,omitempty"`
 	// If set, every policy on an installed token (other than "default") must be in this list.
 	AllowedPolicies []string `json:"allowed_policies,omitempty"`
+	// Globs for policy names that are allowed in addition to AllowedPolicies, such as "item-*" for
+	// per-item policies a generator wrote. "*" is the only wildcard. A glob is never a bare "*" and
+	// has at least three literal characters before its first "*". A token policy passes when it is
+	// in AllowedPolicies or matches a glob; when both lists are empty the check is off.
+	AllowedPolicyGlobs []string `json:"allowed_policy_globs,omitempty"`
 	// If set, an installed token's metadata must contain each of these key/value pairs, for
 	// example {"on": "remote"} to accept only grants BaoBuddy minted for remote delivery.
 	RequiredMeta map[string]string `json:"required_meta,omitempty"`
@@ -158,7 +163,89 @@ func (c *Config) Validate() error {
 	if err := c.validateCredentialStore(); err != nil {
 		return err
 	}
+	for _, glob := range c.AllowedPolicyGlobs {
+		if err := ValidatePolicyGlob(glob); err != nil {
+			return fmt.Errorf("allowed_policy_globs: %w", err)
+		}
+	}
 	return c.FileMode.Validate()
+}
+
+// MinGlobLiteralPrefix is how many literal characters a policy glob needs before its first "*".
+const MinGlobLiteralPrefix = 3
+
+// ValidatePolicyGlob accepts letters, digits and . _ - @ : plus "*", with at least
+// MinGlobLiteralPrefix literal characters before the first "*". That rules out a bare "*" and
+// anything like "ab*" that would match far more than a naming convention intends.
+func ValidatePolicyGlob(glob string) error {
+	if glob == "" {
+		return fmt.Errorf("a glob is empty")
+	}
+	for _, r := range glob {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case strings.ContainsRune("._-@:*", r):
+		default:
+			return fmt.Errorf("%q has a character other than letters, digits and . _ - @ : *", glob)
+		}
+	}
+	literal := glob
+	if i := strings.IndexByte(glob, '*'); i >= 0 {
+		literal = glob[:i]
+	}
+	if len(literal) < MinGlobLiteralPrefix {
+		return fmt.Errorf("%q needs at least %d literal characters before the first *", glob, MinGlobLiteralPrefix)
+	}
+	return nil
+}
+
+// MatchPolicyGlob reports whether name matches glob, where "*" matches any run of characters
+// (including none). Matching is case-sensitive.
+func MatchPolicyGlob(glob, name string) bool {
+	p, s := glob, name
+	star, mark := -1, 0
+	pi, si := 0, 0
+	for si < len(s) {
+		switch {
+		case pi < len(p) && p[pi] == '*':
+			star, mark = pi, si
+			pi++
+		case pi < len(p) && p[pi] == s[si]:
+			pi++
+			si++
+		case star >= 0:
+			pi = star + 1
+			mark++
+			si = mark
+		default:
+			return false
+		}
+	}
+	for pi < len(p) && p[pi] == '*' {
+		pi++
+	}
+	return pi == len(p)
+}
+
+// PolicyChecked reports whether the allowed_policies / allowed_policy_globs check is on.
+func (c *Config) PolicyChecked() bool {
+	return len(c.AllowedPolicies) > 0 || len(c.AllowedPolicyGlobs) > 0
+}
+
+// PolicyAllowed reports whether a token may carry policy: it is listed in AllowedPolicies or
+// matches an allowed_policy_globs entry.
+func (c *Config) PolicyAllowed(policy string) bool {
+	for _, allowed := range c.AllowedPolicies {
+		if allowed == policy {
+			return true
+		}
+	}
+	for _, glob := range c.AllowedPolicyGlobs {
+		if MatchPolicyGlob(glob, policy) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Config) validateCredentialStore() error {

@@ -34,6 +34,8 @@ struct BaoBuddyHelperCLI {
                 try await ServerCommands.runExportProfile(args: rest)
             case "tofu-init":
                 try ServerCommands.runTofuInit(args: rest)
+            case "scopes":
+                try await ScopesCommand.run(args: rest)
             case "mcp":
                 try await MacMCPCommand.runMCP(args: rest)
             case "agent-prompt":
@@ -430,6 +432,18 @@ struct BaoBuddyHelperCLI {
         if let ssh = opts["ssh"], !ssh.isEmpty { words.append("SSH=\(ssh)") }
         if let push = opts["push"], !push.isEmpty { words.append("PUSH=\(push)") }
         if let ext = opts["ext"], !ext.isEmpty { words.append("EXT=\(ext)") }
+        if let bundle = opts["bundle"], !bundle.isEmpty { words.append("BUNDLE=\(bundle)") }
+        if let command = opts["cmd"] {
+            // The request text ends at WHY=, so a command containing it would be cut short.
+            // `--cmd` with no value is read as the flag "1", which is never a useful command.
+            if let problem = ScopedGrantRules.commandProblem(command.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                throw GrantRequestError.invalidCommand(problem.message)
+            }
+            guard command != "1" else {
+                throw GrantRequestError.invalidCommand("is missing; use --cmd=\"the command\"")
+            }
+            words.append("CMD=\(command.trimmingCharacters(in: .whitespacesAndNewlines))")
+        }
         if let why = opts["why"], !why.isEmpty { words.append("WHY=\(why)") }
 
         let request = try GrantRequest.parse(requestString: words.joined(separator: " "), target: target, profile: profile)
@@ -754,6 +768,9 @@ struct BaoBuddyHelperCLI {
           device remove <prefix>     Revoke a lost device by SHA-256 fingerprint prefix
           export-profile [--policies P1,P2] [--elevated P2] [--copy] [--save]
                                      Print (and optionally copy/save) a BaoBuddy v1 profile JSON
+          scopes plan|apply --kv-mount NAME [--path DIR] [--prefix item-] [--prune]
+                                     One policy per stored item (names only, never values), the
+                                     token role glob, and the matching profile entries
 
         daily use:
           (no args) | menubar        Start macOS Menu Bar status icon for live grants
@@ -765,7 +782,9 @@ struct BaoBuddyHelperCLI {
           health [--profile NAME]    Verify OpenBao/Vault reachability, TLS pin, and seal state
           grant --on local|remote|direct [--hours N] [--policies P1,P2] [--ext ID1,ID2] --why TEXT
                                      Approve a grant with Touch ID (`direct` prints token to stdout;
-                                     --ext mints the profile's credential extensions with the grant)
+                                     --ext mints the profile's credential extensions with the grant;
+                                     --policies none picks the no-secrets policy; --bundle ID uses a
+                                     pre-written scope; --cmd="CMD" limits SSH to one command)
           revoke --on local|remote   Revoke the grant (remote: through OpenBao by accessor, with Touch ID)
           personal-token --why TEXT  Approve a 15-minute token with Touch ID
           ssh-key [--force]          Create the Secure Enclave SSH key for remote delivery and print it

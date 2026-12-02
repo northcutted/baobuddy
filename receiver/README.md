@@ -277,6 +277,7 @@ The configuration is a JSON file, read from `/etc/baobuddy/receiver.json` unless
 | `file_owner_gid` | Numeric group for grant files, to share them with a workload | None |
 | `max_ttl_seconds` | Longest remaining lifetime accepted for a grant | `86400` |
 | `allowed_policies` | If set, every policy on an installed token, other than `default`, must be in this list | Not set |
+| `allowed_policy_globs` | Policy names allowed in addition to `allowed_policies`. `*` is the only wildcard. A glob is never a bare `*` and has at least three literal characters before its first `*`, for example `item-*` for per-item policies. A token policy passes when it is in `allowed_policies` or matches a glob. Matching is case-sensitive | Not set |
 | `required_meta` | If set, the token’s metadata must contain each of these pairs | Not set |
 | `tasks_command` | Command run by `tasks` to list active workloads, one per line | None |
 | `credential_store_command` | Command and arguments that keep the grant instead of files. See [Keep credentials in an external store](#keep-credentials-in-an-external-store). | None |
@@ -288,7 +289,7 @@ The configuration is a JSON file, read from `/etc/baobuddy/receiver.json` unless
 
 The file can hold collector authentication headers, so keep it readable only by the receiver’s group.
 
-The example accepts the quickstart’s `app-read` policy and the issuer’s `default` policy. Set `allowed_policies` to the policy names intended for this workload before installation. The receiver checks direct and identity policies. With an allowlist, it rejects grants that carry policies in another namespace. Existing configurations that omit the list continue to use issuer-side policy restrictions.
+The example accepts the quickstart’s `app-read` policy and the issuer’s `default` policy. Set `allowed_policies` to the policy names intended for this workload before installation. If the workload gets per-item policies from `bao-buddy scopes`, add `allowed_policy_globs` such as `["item-*"]` too. When both lists are empty the check is off. The receiver checks direct and identity policies. With an allowlist, it rejects grants that carry policies in another namespace. Existing configurations that omit the list continue to use issuer-side policy restrictions.
 
 Use base URLs for `openbao_addr` and `otlp_endpoint`. A reverse-proxy path is supported. Put collector authentication in `otlp_headers`. User information, query strings and fragments are rejected. `doctor` displays the endpoint origin and expects an initialized, unsealed, active issuer.
 

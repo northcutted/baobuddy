@@ -186,6 +186,11 @@ final class ScreenshotTests: XCTestCase {
         if keyboard.exists, keyboard.frame.height > 0 {
             bottom = min(bottom, keyboard.frame.minY)
         }
+        // Review & Approve is pinned over the bottom of the list: a control behind it can't be tapped.
+        let review = app.buttons["reviewAndApprove"]
+        if review.exists, review.frame.minY > window.midY, element.identifier != review.identifier {
+            bottom = min(bottom, review.frame.minY - 4)
+        }
         return element.frame.minY >= window.minY + 100 && element.frame.maxY <= bottom
     }
 

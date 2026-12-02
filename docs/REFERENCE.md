@@ -105,6 +105,25 @@ A version 1 profile tells BaoBuddy which server, policies, and roles to use. To 
 
 `github_token_path` points at a server-side GitHub token endpoint, such as a [vault-plugin-secrets-github](https://github.com/martinbaillie/vault-plugin-secrets-github) permission set, so the GitHub App private key never leaves the server. The older `github_app_item` setting still works but reads the App private key into the client. See the [threat model](THREAT_MODEL.md#github-push-tokens) before using it.
 
+### Scoped grant settings
+
+**Applies to:** iPhone app, Mac app
+
+These optional keys let a profile grant one secret, or one command, at a time. A profile that omits them behaves as before. They're written only when set. [Scoped grants](SCOPES.md) explains how to set up the server side.
+
+| Key | Type | Rule |
+| --- | --- | --- |
+| `grant_policies[].group` | string | Plain text, at most 64 characters. The app groups entries by it |
+| `grant_policies[].write` | policy name | The policy that adds write access to the same thing. It must differ from `name`. Choosing "read and write" puts both on the token. A selected write policy always makes the request elevated |
+| `grant_policies[].path` | string | Plain text, at most 256 characters. What the policy covers, such as `kv/lab/unifi-iac`. Display only: it is never used to build a request |
+| `grant_policy_patterns` | list of globs | At most 16. `*` is the only wildcard, and each pattern has at least three literal characters before the first `*`. A requested policy that isn't in the catalog is accepted when it matches one. The app marks it as not in the catalog and treats the request as elevated. The server's token role decides whether it is allowed |
+| `no_secrets_policy` | policy name | A policy that grants nothing. `POLICIES=none` selects it, and the request must also use SSH, `PUSH=1` or an extension. It can't be in the catalog |
+| `personal_token_policies` | list of policy names | At most 64 catalog names or write policies. A 15-minute `personal-token` carries exactly these instead of the default-selected entries |
+| `bundles[]` | `id`, `label`, `description`, `request` | At most 32. A named, pre-written request. `id` is unique ignoring case, `label` is at most 64 characters, `description` at most 256, and `request` has no `WHY=` or `BUNDLE=` |
+| `ssh.commands` | `allowed`, `off`, `required` | Whether an SSH request may carry `CMD=` (`allowed`, the default), may not (`off`), or must (`required`) |
+
+Across the catalog, every `name` and every `write` is unique ignoring case, and none is `root` or `default`. `grant_policy_patterns` and `no_secrets_policy` need a non-empty `grant_policies`. The profile `version` stays 1, and a client that doesn't know a key ignores it.
+
 ## CLI commands (`bao-buddy`)
 
 **Applies to:** Mac app
@@ -126,6 +145,9 @@ bao-buddy ssh-key                       # Secure Enclave SSH key for remote deli
 bao-buddy grant --on local --hours 2 --why "terraform plan"
 bao-buddy grant --on remote --hours 2 --ssh docker --why "inspect logs"
 bao-buddy grant --on local --hours 1 --ext db-creds --why "migration"   # credential lands in the Keychain
+bao-buddy grant --on remote --ssh docker --cmd="docker ps" --why "list containers"   # one command, no shell
+bao-buddy grant --policies item-lab.unifi-iac --why "read the router config"          # one stored item
+bao-buddy grant --on remote --bundle deploy --why "release 42"                       # a pre-written scope
 bao-buddy revoke --on remote            # revokes through OpenBao by accessor, then cleans up the host
 bao-buddy personal-token --why "quick check"   # prints a 15-minute token: for you, never for an agent
 bao-buddy status
@@ -153,6 +175,7 @@ These commands set up the server and register devices. See [Prepare your server]
 | `server-setup` | Sets up the granter policy, token role, and ES256 JWT auth |
 | `device add`, `device list`, `device remove` | Registers, lists, and removes device public keys |
 | `export-profile` | Prints a version 1 profile JSON; `--save`, `--copy`, and `--qr` also save, copy, or show it |
+| `scopes plan`, `scopes apply` | Writes one policy per stored KV item (names only, never values), adds `item-*` to the token role's `allowed_policies_glob`, and merges the entries into the saved profile. `plan` changes nothing. See [Scoped grants](SCOPES.md#quick-path-bao-buddy-scopes) |
 
 ## Deep links (`baobuddy://`)
 
@@ -172,15 +195,19 @@ Query parameters:
 - `remote_target_id` / `remote_target` *(optional)* — exact remote target ID or unambiguous name; an unknown or ambiguous target is an error.
 - `r` — space-separated canonical grant parameters:
   - `HOURS=<1..max_hours>`
-  - `POLICIES=<p1,p2>` (must be listed in the profile's `grant_policies`; links can't name policies for a profile without that catalog)
+  - `POLICIES=<p1,p2>` (listed in the profile's `grant_policies`, as a `name` or a `write` policy, or matching a `grant_policy_patterns` entry; links can't name policies for a profile without that catalog). `POLICIES=none` selects the profile's `no_secrets_policy` and must come with `SSH=`, `PUSH=1` or `EXT=`. Nothing is added for you: `POLICIES=x-write` puts only `x-write` on the token
   - `WRITE=1` (standard read/write mode)
   - `KEYS=<k1,k2>` (restricted keys in standard mode)
   - `SSH=<host1,host2>` (hosts defined in `openbao.ssh.hosts`)
   - `PUSH=1` (1-hour GitHub App push token when `github_token_path` or `github_app_item` is configured)
   - `EXT=<id1,id2>` (enabled [credential extensions](EXTENSIONS.md) to mint with the grant)
+  - `CMD=<command>` (with `SSH=`: limits the SSH certificate to this one command; takes the rest of the line, so it goes after every other word and before `WHY=`; 1 to 256 bytes of printable ASCII; see [Scoped grants](SCOPES.md#fixed-ssh-commands))
+  - `BUNDLE=<id>` (a bundle from the profile, which expands to its own request; combine only with `HOURS=` and `WHY=`)
   - `WHY=<reason>` (sanitized, max 120 chars, recorded in OpenBao token metadata & audit log)
 
-Every link is validated against the local profile and shown in the **Approve Grant** sheet. BaoBuddy never approves on its own or asks for biometrics until you tap **Approve**. A link's `profile` applies to that approval only: it never changes your active server, and a `profile` that isn't set up is an error rather than a fallback to another server. Links that arrive while an approval is in progress are ignored.
+A command, or any other value with `&`, `=`, `+`, `%`, quotes or `;`, must be percent-encoded in the link. BaoBuddy's own links encode everything except letters, digits and `-._~`.
+
+Every link is validated against the local profile and shown in the **Approve Grant** sheet, which lists each policy and SSH login and shows a command in full. BaoBuddy never approves on its own or asks for biometrics until you tap **Approve**. A link's `profile` applies to that approval only: it never changes your active server, and a `profile` that isn't set up is an error rather than a fallback to another server. Links that arrive while an approval is in progress are ignored.
 
 ## Remote SSH target protocol (optional)
 

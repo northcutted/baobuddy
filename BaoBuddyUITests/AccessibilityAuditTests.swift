@@ -131,6 +131,21 @@ final class AccessibilityAuditTests: XCTestCase {
         auditScrolling("Approve, elevated", until: payload, in: app)
         app.navigationBars.buttons["Cancel"].tap()
 
+        // A scoped grant: the demo bundle fills in a secret, an SSH host and its fixed command, so the
+        // bundle, the access levels, the SSH hosts and the command field are all on screen.
+        scrollToTop(in: app)
+        let bundle = app.buttons["bundle-staging-check"]
+        XCTAssertTrue(reveal(bundle, in: app), "The bundle can be reached.")
+        bundle.tap()
+        XCTAssertTrue(app.textFields["sshCommand"].waitForExistence(timeout: 5) || reveal(app.textFields["sshCommand"], in: app),
+                      "The bundle fills in the command.")
+        auditScrolling("Grants, scoped grant", until: lastRow, in: app)
+        XCTAssertTrue(isRevealed(review, in: app), "Review & Approve stays on screen.")
+        review.tap()
+        XCTAssertTrue(app.buttons["approveGrant"].waitForExistence(timeout: 5), "The sheet opens for a command grant.")
+        auditScrolling("Approve, command", until: payload, in: app)
+        app.navigationBars.buttons["Cancel"].tap()
+
         scrollToTop(in: app)
         let activity = app.buttons["Activity"]
         XCTAssertTrue(activity.waitForExistence(timeout: 5))
@@ -325,9 +340,11 @@ final class AccessibilityAuditTests: XCTestCase {
     /// at least 40 pt tall, which text that ignored Dynamic Type (about 11 to 20 pt
     /// a line by default) would not reach.  The screenshots show these at full size:
     /// the status pills, Settings' server summary line, and the approve button's
-    /// title on iPad.
+    /// title on iPad.  A text field counts too: the audit now and then reports the
+    /// server editor's Address field (a vertical field, 65 pt tall at this size) on
+    /// iPad, on a run of the same code that passed before.
     private static func isDrawnLarge(_ element: any XCUIElementSnapshot) -> Bool {
-        element.elementType == .staticText && element.frame.height >= 40
+        [.staticText, .textField].contains(element.elementType) && element.frame.height >= 40
     }
 
     /// Static text at least two lines of the largest size tall, which wraps rather than truncates.

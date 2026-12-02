@@ -98,17 +98,56 @@ final class MenuBarState {
     var remoteAccessorError: String?
     var hasLoadedRemote: Bool = false
 
-    // Composer state
-    var target: GrantTarget = .mac
-    var hours: Int = 2
-    var write: Bool = false
-    var push: Bool = false
-    var selectedKeys: Set<String> = []
-    var selectedHosts: Set<String> = []
-    var selectedPolicies: Set<String> = []
-    var selectedExtensions: Set<String> = []
-    var why: String = ""
+    // Composer state. What is chosen lives in `GrantComposerState` (BaoBuddyCore), which also builds
+    // the request; the properties below are the names the popover and its tests bind to.
+    var composer = GrantComposerState(target: .mac)
+    var target: GrantTarget {
+        get { composer.target }
+        set { composer.target = newValue }
+    }
+    var hours: Int {
+        get { composer.hours }
+        set { composer.hours = newValue }
+    }
+    var write: Bool {
+        get { composer.write }
+        set { composer.write = newValue }
+    }
+    var push: Bool {
+        get { composer.push }
+        set { composer.push = newValue }
+    }
+    var selectedKeys: Set<String> {
+        get { composer.keys }
+        set { composer.keys = newValue }
+    }
+    var selectedHosts: Set<String> {
+        get { composer.sshHosts }
+        set { composer.sshHosts = newValue }
+    }
+    /// Catalog entries chosen at the Read level. Setting it replaces every choice.
+    var selectedPolicies: Set<String> {
+        get { Set(composer.levels.filter { $0.value != .off }.keys) }
+        set {
+            for entry in profile?.openbao.grantPolicies ?? [] {
+                composer.setLevel(newValue.contains(entry.name) ? .read : .off, for: entry)
+            }
+        }
+    }
+    var selectedExtensions: Set<String> {
+        get { composer.extensions }
+        set { composer.extensions = newValue }
+    }
+    var why: String {
+        get { composer.why }
+        set { composer.why = newValue }
+    }
     var showComposer: Bool = false
+    /// Why the last attempt to approve from the composer was refused, shown beside the button.
+    var composerError: String?
+    /// The catalog filter and the open groups of a long catalog (popover only).
+    var catalogFilter: String = ""
+    var expandedGroups: Set<String> = []
 
     // Transient UI state
     var isRefreshing: Bool = false
@@ -333,19 +372,7 @@ final class MenuBarState {
 
     var isComposerElevated: Bool {
         guard let profile else { return false }
-        let targetingRemote = target == .t3 && profile.hasRemoteTarget
-        if profile.openbao.enabledExtensions.contains(where: { selectedExtensions.contains($0.id) && $0.elevated }) {
-            return true
-        }
-        if profile.openbao.usesCustomPolicies {
-            if targetingRemote && !selectedHosts.isEmpty { return true }
-            return profile.openbao.grantPolicies.contains {
-                selectedPolicies.contains($0.name) && $0.elevated
-            }
-        }
-        if write || !selectedKeys.isEmpty { return true }
-        if targetingRemote && (push || !selectedHosts.isEmpty) { return true }
-        return false
+        return composer.isElevated(profile: profile)
     }
 
     func quickMacGrantLabel(for profile: BaoProfile) -> String {
@@ -522,28 +549,21 @@ final class MenuBarState {
 
     func submitComposerGrant() async {
         guard !isMutating, let snapshotProfile = profile else { return }
+        // The same request a deep link or the CLI would build, held to the same rules. One that
+        // breaks a rule is explained beside the button, and nothing is asked of Touch ID.
+        let request: GrantRequest
+        do {
+            request = try composer.review(profile: snapshotProfile)
+        } catch {
+            composerError = error.localizedDescription
+            return
+        }
+        composerError = nil
         isMutating = true
         errorMessage = nil
         bannerMessage = nil
         pendingWarning = nil
-
-        let orderedKeys = snapshotProfile.openbao.keys.map(\.name).filter { selectedKeys.contains($0) }
-        let orderedHosts = snapshotProfile.openbao.ssh.hosts.map(\.name).filter { selectedHosts.contains($0) }
-        let orderedPolicies = snapshotProfile.openbao.grantPolicies.map(\.name).filter { selectedPolicies.contains($0) }
-        let orderedExtensions = snapshotProfile.openbao.enabledExtensions.map(\.id).filter { selectedExtensions.contains($0) }
-        let effectiveTarget: GrantTarget = (target == .t3 && snapshotProfile.hasRemoteTarget) ? .t3 : .mac
-
-        let request = GrantRequest(
-            target: effectiveTarget,
-            hours: min(hours, snapshotProfile.openbao.maxHours),
-            write: snapshotProfile.openbao.usesCustomPolicies ? false : write,
-            keys: snapshotProfile.openbao.usesCustomPolicies ? [] : orderedKeys,
-            sshHosts: effectiveTarget == .t3 ? orderedHosts : [],
-            push: effectiveTarget == .t3 && !snapshotProfile.openbao.usesCustomPolicies ? push : false,
-            customPolicies: snapshotProfile.openbao.usesCustomPolicies ? orderedPolicies : [],
-            why: why,
-            extensions: orderedExtensions
-        )
+        let effectiveTarget = request.target
 
         if effectiveTarget == .t3 {
             let running = await deps.remoteRunningTasks(snapshotProfile)
@@ -828,21 +848,26 @@ final class MenuBarState {
     }
 
     func syncComposerDefaults(for profile: BaoProfile?) {
-        write = false
-        push = false
-        selectedKeys = []
-        selectedHosts = []
-        selectedExtensions = []
+        composer.reset(for: profile)
         pendingWarning = nil
+        composerError = nil
+        catalogFilter = ""
+        expandedGroups = []
         if let profile {
-            hours = min(max(hours, 1), profile.openbao.maxHours)
-            selectedPolicies = Set(profile.openbao.grantPolicies.filter(\.defaultSelected).map(\.name))
             if !profile.hasRemoteTarget {
-                target = .mac
+                composer.target = .mac
             }
+            openGroupsWithChoices(profile: profile)
         } else {
-            selectedPolicies = []
-            target = .mac
+            composer.target = .mac
+        }
+    }
+
+    /// Opens the folded groups that hold a chosen entry, so nothing chosen is hidden.
+    func openGroupsWithChoices(profile: BaoProfile) {
+        for section in GrantCatalogLayout.sections(of: profile.openbao.grantPolicies)
+        where !section.isUngrouped && composer.selectedCount(in: section.entries) > 0 {
+            expandedGroups.insert(section.id)
         }
     }
 
@@ -1280,7 +1305,7 @@ struct MenuBarPopoverView: View {
         let durationOptions = [1, 2, 4, 8, 12].filter { $0 <= profile.openbao.maxHours }
         let elevated = state.isComposerElevated
         let accent = elevated ? MacBaoTheme.elevated : MacBaoTheme.brand
-        let canApprove = !state.isBusy && (!profile.openbao.usesCustomPolicies || !state.selectedPolicies.isEmpty)
+        let canApprove = !state.isBusy && state.composer.canReview(profile: profile)
 
         return cardContainer {
             Button {
@@ -1315,6 +1340,8 @@ struct MenuBarPopoverView: View {
                         .labelsHidden()
                     }
 
+                    bundleControls(profile: profile)
+
                     Picker("Duration", selection: $state.hours) {
                         ForEach(durationOptions.isEmpty ? [1] : durationOptions, id: \.self) { opt in
                             Text("\(opt)h").tag(opt)
@@ -1324,35 +1351,7 @@ struct MenuBarPopoverView: View {
                     .labelsHidden()
 
                     if profile.openbao.usesCustomPolicies {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(profile.openbao.grantPolicies) { policy in
-                                alignedSwitchRow(
-                                    accessibilityLabel: policy.displayLabel,
-                                    isOn: Binding(
-                                        get: { state.selectedPolicies.contains(policy.name) },
-                                        set: { isOn in
-                                            if isOn {
-                                                state.selectedPolicies.insert(policy.name)
-                                            } else {
-                                                state.selectedPolicies.remove(policy.name)
-                                            }
-                                        }
-                                    ),
-                                    tint: policy.elevated ? MacBaoTheme.elevated : MacBaoTheme.brand
-                                ) {
-                                    HStack(spacing: 5) {
-                                        Text(policy.displayLabel)
-                                            .font(.subheadline)
-                                        if policy.elevated {
-                                            Image(systemName: "exclamationmark.triangle.fill")
-                                                .font(.caption2)
-                                                .foregroundStyle(MacBaoTheme.elevated)
-                                        }
-                                    }
-                                }
-                                .help(policy.description.isEmpty ? policy.name : "\(policy.name) — \(policy.description)")
-                            }
-                        }
+                        catalogControls(profile: profile)
                     } else {
                         alignedSwitchRow(
                             accessibilityLabel: "Allow Secret Writes",
@@ -1383,12 +1382,14 @@ struct MenuBarPopoverView: View {
                         }
                     }
 
-                    if state.target == .t3 && profile.hasRemoteTarget && !profile.openbao.ssh.hosts.isEmpty {
+                    if state.composer.effectiveTarget(profile: profile) == .t3 && !profile.openbao.ssh.hosts.isEmpty {
                         chipSelector(
                             title: "SSH Certificates",
                             items: profile.openbao.ssh.hosts.map(\.name),
                             selection: $state.selectedHosts
                         )
+                        .accessibilityIdentifier("sshHosts")
+                        commandControls(profile: profile)
                     }
 
                     ForEach(profile.openbao.enabledExtensions) { ext in
@@ -1404,7 +1405,8 @@ struct MenuBarPopoverView: View {
                                     }
                                 }
                             ),
-                            tint: ext.elevated ? MacBaoTheme.elevated : MacBaoTheme.brand
+                            tint: ext.elevated ? MacBaoTheme.elevated : MacBaoTheme.brand,
+                            identifier: "extension-\(ext.id)"
                         ) {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(ext.displayLabel)
@@ -1417,6 +1419,8 @@ struct MenuBarPopoverView: View {
                             }
                         }
                     }
+
+                    scopeNote(profile: profile)
 
                     let audit = profile.openbao.auditPolicy
                     let reasonNeeded = audit.requireReason || (audit.requireReasonForElevated && elevated)
@@ -1441,6 +1445,14 @@ struct MenuBarPopoverView: View {
                             .foregroundStyle(MacBaoTheme.elevated)
                     }
 
+                    if let composerError = state.composerError {
+                        Label(composerError, systemImage: "exclamationmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("composerError")
+                    }
+
                     Button {
                         Task { await state.submitComposerGrant() }
                     } label: {
@@ -1459,6 +1471,358 @@ struct MenuBarPopoverView: View {
                     }
                     .macPrimaryBaoButton(tint: accent)
                     .disabled(!canApprove)
+                    .accessibilityIdentifier("approveComposerGrant")
+                }
+            }
+        }
+    }
+
+    // MARK: - Scoped-grant composer parts
+
+    private func levelTitle(_ level: GrantAccessLevel) -> String {
+        switch level {
+        case .off: "Off"
+        case .read: "Read"
+        case .readWrite: "Read & write"
+        case .writeOnly: "Write only"
+        }
+    }
+
+    private func levelSpoken(_ level: GrantAccessLevel) -> String {
+        level == .readWrite ? "Read and write" : levelTitle(level)
+    }
+
+    /// One-tap presets. A bundle fills in the choices below; nothing is granted until Approve.
+    @ViewBuilder
+    private func bundleControls(profile: BaoProfile) -> some View {
+        let bundles = state.composer.availableBundles(profile: profile)
+        if !bundles.isEmpty {
+            let active = state.composer.activeBundleID(profile: profile)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Bundles")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                ForEach(bundles) { bundle in
+                    let selected = active?.lowercased() == bundle.id.lowercased()
+                    Button {
+                        do {
+                            try state.composer.apply(bundle, profile: profile)
+                            state.composerError = nil
+                            state.openGroupsWithChoices(profile: profile)
+                        } catch {
+                            state.composerError = error.localizedDescription
+                        }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(bundle.displayLabel)
+                                    .font(.subheadline)
+                                if !bundle.description.isEmpty {
+                                    Text(bundle.description)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            Spacer(minLength: 6)
+                            if selected {
+                                Image(systemName: "checkmark")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(MacBaoTheme.brand)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            selected ? MacBaoTheme.brand.opacity(0.14) : Color.primary.opacity(0.06),
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(bundle.description.isEmpty ? bundle.displayLabel : bundle.description)
+                    .accessibilityLabel(bundle.displayLabel)
+                    .accessibilityHint(bundle.description)
+                    .accessibilityAddTraits(selected ? [.isSelected] : [])
+                    .accessibilityIdentifier("bundle-\(bundle.id)")
+                }
+            }
+        }
+    }
+
+    /// The catalog: ungrouped entries first, then each group. A catalog of more than eight entries
+    /// gets a filter field and folding groups.
+    @ViewBuilder
+    private func catalogControls(profile: BaoProfile) -> some View {
+        let catalog = profile.openbao.grantPolicies
+        let large = GrantCatalogLayout.isLarge(catalog)
+        let sections = GrantCatalogLayout.sections(of: catalog, filter: state.catalogFilter)
+        VStack(alignment: .leading, spacing: 6) {
+            if large {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("Filter secrets", text: $state.catalogFilter)
+                        .textFieldStyle(.plain)
+                        .font(.subheadline)
+                        .accessibilityIdentifier("catalogFilter")
+                    if !state.catalogFilter.isEmpty {
+                        Button {
+                            state.catalogFilter = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear filter")
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            ForEach(sections) { section in
+                let expanded = !large || !state.catalogFilter.isEmpty || state.expandedGroups.contains(section.id)
+                if !section.isUngrouped {
+                    groupHeader(section, collapsible: large && state.catalogFilter.isEmpty, expanded: expanded)
+                }
+                if section.isUngrouped || expanded {
+                    ForEach(section.entries) { entry in
+                        policyRow(entry)
+                    }
+                }
+            }
+            ForEach(state.composer.extraPolicies, id: \.self) { name in
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(MacBaoTheme.elevated)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Not in the catalog")
+                            .font(.subheadline)
+                        Text(name)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 6)
+                    Button("Remove") {
+                        state.composer.removeExtraPolicy(name)
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .accessibilityLabel("Remove \(name)")
+                }
+            }
+            if sections.isEmpty, !state.catalogFilter.isEmpty {
+                Text("No secrets match \u{201C}\(state.catalogFilter)\u{201D}.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func groupHeader(_ section: GrantCatalogSection, collapsible: Bool, expanded: Bool) -> some View {
+        let count = state.composer.selectedCount(in: section.entries)
+        return Button {
+            guard collapsible else { return }
+            if state.expandedGroups.contains(section.id) {
+                state.expandedGroups.remove(section.id)
+            } else {
+                state.expandedGroups.insert(section.id)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(section.group)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                if count > 0 {
+                    Text("\(count) selected")
+                        .font(.caption2)
+                        .foregroundStyle(MacBaoTheme.brand)
+                }
+                Spacer(minLength: 6)
+                if collapsible {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.top, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(section.group)
+        .accessibilityValue(collapsible ? (expanded ? "Expanded" : "Collapsed") : "")
+        .accessibilityHint(collapsible ? "Shows or hides the secrets in this group" : "")
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("group-\(section.group)")
+    }
+
+    /// One catalog entry: a switch, or Off / Read / Read & write when it has a write policy.
+    @ViewBuilder
+    private func policyRow(_ entry: BaoBuddyPolicy) -> some View {
+        let level = state.composer.level(of: entry)
+        let elevated = entry.elevated || level.includesWrite
+        let tint = elevated ? MacBaoTheme.elevated : MacBaoTheme.brand
+        let secondary = entry.path.isEmpty ? "" : entry.path
+        let help = entry.description.isEmpty ? entry.name : "\(entry.name) — \(entry.description)"
+        if entry.write.isEmpty {
+            alignedSwitchRow(
+                accessibilityLabel: entry.displayLabel,
+                isOn: Binding(
+                    get: { state.composer.level(of: entry) != .off },
+                    set: { state.composer.setLevel($0 ? .read : .off, for: entry) }
+                ),
+                tint: tint,
+                identifier: "policy-\(entry.name)"
+            ) {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(entry.displayLabel)
+                            .font(.subheadline)
+                        if elevated {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.caption2)
+                                .foregroundStyle(MacBaoTheme.elevated)
+                        }
+                    }
+                    if !secondary.isEmpty {
+                        Text(secondary)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .help(help)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Text(entry.displayLabel)
+                        .font(.subheadline)
+                    if elevated {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(MacBaoTheme.elevated)
+                    }
+                }
+                if !secondary.isEmpty {
+                    Text(secondary)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                Picker(entry.displayLabel, selection: Binding(
+                    get: { state.composer.level(of: entry) },
+                    set: { state.composer.setLevel($0, for: entry) }
+                )) {
+                    ForEach(state.composer.availableLevels(for: entry), id: \.self) { option in
+                        Text(levelTitle(option)).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .tint(tint)
+                .accessibilityLabel(entry.displayLabel)
+                .accessibilityValue(levelSpoken(level))
+                .accessibilityIdentifier("policy-\(entry.name)")
+            }
+            .help(help)
+        }
+    }
+
+    /// "Run only this command", and the plain difference between a shell and one command.
+    @ViewBuilder
+    private func commandControls(profile: BaoProfile) -> some View {
+        let field = state.composer.commandField(profile: profile)
+        if field != .hidden {
+            let hasCommand = !state.composer.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            VStack(alignment: .leading, spacing: 4) {
+                Text(field == .required ? "Run only this command (required)" : "Run only this command")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                TextField("uptime", text: $state.composer.command, axis: .vertical)
+                    .lineLimit(1...4)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption.monospaced())
+                    .autocorrectionDisabled()
+                    .accessibilityLabel(field == .required ? "Run only this command, required" : "Run only this command")
+                    .accessibilityIdentifier("sshCommand")
+                if let message = state.composer.commandMessage(profile: profile) {
+                    Label(message, systemImage: "exclamationmark.circle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("sshCommandError")
+                }
+                if hasCommand {
+                    Label("Only this command, on every selected host", systemImage: "terminal.fill")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(MacBaoTheme.brand)
+                        .accessibilityIdentifier("sshAccessCommand")
+                } else if field == .required {
+                    Label("A command is required: this server never grants a shell", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(MacBaoTheme.elevated)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("sshAccessRequired")
+                } else {
+                    Label("Shell: a full login on every selected host", systemImage: "terminal")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(MacBaoTheme.elevated)
+                        .accessibilityIdentifier("sshAccessShell")
+                }
+                Text(field == .required
+                     ? "A command limits what is started, not what that program can do. Read it before you approve."
+                     : "Leave it empty for a shell. A command limits what is started, not what that program can do. Read it before you approve.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// Says plainly what an empty or unusual selection means: no secrets, or what is still missing.
+    @ViewBuilder
+    private func scopeNote(profile: BaoProfile) -> some View {
+        if profile.openbao.usesCustomPolicies {
+            if state.composer.carriesNoSecrets(profile: profile) {
+                if state.composer.hasAccessBesidesSecrets(profile: profile) {
+                    Label("No secrets: this grant carries no secrets, only the access chosen here.", systemImage: "lock.slash")
+                        .font(.caption2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("scopeNoSecrets")
+                } else {
+                    Label("Nothing chosen yet. Choose a secret, an SSH host or a credential to continue.", systemImage: "info.circle")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("scopeNothingChosen")
+                }
+            } else {
+                switch state.composer.problem(profile: profile) {
+                case .nothingSelected:
+                    Label("Choose at least one secret to continue.", systemImage: "info.circle")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("scopeNothingChosen")
+                case let .invalid(error):
+                    switch error {
+                    case .invalidCommand, .commandRequired:
+                        EmptyView()
+                    default:
+                        if let text = error.errorDescription {
+                            Label(text, systemImage: "exclamationmark.circle.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("scopeProblem")
+                        }
+                    }
+                case nil:
+                    EmptyView()
                 }
             }
         }
@@ -1468,6 +1832,7 @@ struct MenuBarPopoverView: View {
         accessibilityLabel: String,
         isOn: Binding<Bool>,
         tint: Color,
+        identifier: String? = nil,
         @ViewBuilder label: () -> LabelContent
     ) -> some View {
         HStack(alignment: .center, spacing: 8) {
@@ -1478,6 +1843,7 @@ struct MenuBarPopoverView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .tint(tint)
+                .accessibilityIdentifier(identifier ?? "")
         }
     }
 
@@ -1510,11 +1876,7 @@ struct MenuBarPopoverView: View {
                 if !pending.profile.openbao.namespace.isEmpty {
                     labeledRow("Namespace", value: pending.profile.openbao.namespace, systemImage: "folder.badge.gearshape")
                 }
-                labeledRow(
-                    "Scope",
-                    value: pending.request.scopeDescription(profile: pending.profile),
-                    systemImage: "checkmark.shield"
-                )
+                incomingScope(pending: pending)
                 if !pending.request.why.isEmpty {
                     labeledRow("Reason", value: pending.request.why, systemImage: "text.alignleft")
                 }
@@ -1580,6 +1942,117 @@ struct MenuBarPopoverView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(accent.opacity(0.45), lineWidth: 1)
         )
+    }
+
+    /// What an incoming grant link would give, in full: the bundle it came from, every policy that
+    /// goes on the token (with its raw name, read or write, and a warning when the server profile
+    /// doesn't list it), and for SSH each login with either a shell or the exact command. Nothing
+    /// here is truncated, because the link is untrusted input and this is what the person approves.
+    @ViewBuilder
+    private func incomingScope(pending: PendingMacApproval) -> some View {
+        let request = pending.request
+        let profile = pending.profile
+        VStack(alignment: .leading, spacing: 6) {
+            if let bundleLabel = request.bundleLabel(profile: profile) {
+                labeledRow("Bundle", value: bundleLabel, systemImage: "shippingbox")
+                    .accessibilityIdentifier("approvalBundle")
+            }
+            if request.customPolicies.isEmpty && !profile.openbao.usesCustomPolicies {
+                labeledRow("Scope", value: request.scopeDescription(profile: profile), systemImage: "checkmark.shield")
+            } else {
+                Label("Policies", systemImage: "checkmark.shield")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ForEach(request.policyDetails(profile: profile)) { detail in
+                    incomingPolicyRow(detail)
+                }
+            }
+            if let access = request.sshAccess {
+                Label("SSH certificate", systemImage: "terminal")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ForEach(request.sshDetails(profile: profile)) { host in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(verbatim: "\(host.user)@\(host.host)")
+                            .font(.caption.monospaced())
+                        Spacer(minLength: 6)
+                        Text(verbatim: host.principal)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                switch access {
+                case .shell:
+                    Label("Shell: a full login, not limited to one command", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(MacBaoTheme.elevated)
+                        .accessibilityIdentifier("approvalSSHShell")
+                case let .command(command):
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Runs only this command")
+                            .font(.caption2.weight(.medium))
+                        Text(verbatim: command)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                            .background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .accessibilityIdentifier("approvalCommand")
+                    }
+                }
+            }
+            if request.push || !request.selectedExtensions(profile: profile).isEmpty {
+                let extras = (request.push ? ["GitHub push (1h)"] : [])
+                    + request.selectedExtensions(profile: profile).map { "\($0.displayLabel) [\($0.endpoint)]" }
+                labeledRow("Also", value: extras.joined(separator: ", "), systemImage: "key")
+            }
+        }
+    }
+
+    private func incomingPolicyRow(_ detail: GrantPolicyDetail) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(detail.isNoSecrets ? "No secrets" : (detail.label.isEmpty ? (detail.isUncatalogued ? "Policy not in catalog" : "Policy") : detail.label))
+                        .font(.caption)
+                    let place = [detail.group, detail.path].filter { !$0.isEmpty }.joined(separator: " · ")
+                    if !place.isEmpty {
+                        Text(verbatim: place)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 6)
+                Text(verbatim: detail.name)
+                    .font(.caption.monospaced())
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            switch detail.access {
+            case .write:
+                Label("Write access", systemImage: "square.and.pencil")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(MacBaoTheme.elevated)
+            case .read:
+                Label("Read access", systemImage: "eye")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            case .noSecrets:
+                Label("This policy can't read anything", systemImage: "lock.slash")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            case .unknown:
+                if detail.isUncatalogued {
+                    Label("Not in this server's catalog. The server decides what \(detail.name) allows.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(MacBaoTheme.elevated)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("approvalPolicy-\(detail.name)")
     }
 
     private func runningTasksWarningCard(warning: PendingRemoteTaskWarning) -> some View {

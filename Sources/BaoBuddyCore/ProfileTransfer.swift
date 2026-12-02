@@ -177,6 +177,12 @@ public struct ProfileImportPlan: Sendable {
         if old.openbao.grantPolicies != profile.openbao.grantPolicies || old.openbao.policies != profile.openbao.policies {
             out.append(String(localized: "Policies", table: "BaoBuddyCore", comment: "A setting that changed in an imported server profile: its OpenBao policies."))
         }
+        if old.openbao.grantPolicyPatterns != profile.openbao.grantPolicyPatterns
+            || old.openbao.noSecretsPolicy != profile.openbao.noSecretsPolicy
+            || old.openbao.personalTokenPolicies != profile.openbao.personalTokenPolicies
+            || old.openbao.bundles != profile.openbao.bundles {
+            out.append(String(localized: "Policy patterns, bundles and personal-token policies", table: "BaoBuddyCore", comment: "A setting that changed in an imported server profile: pre-written grant scopes and which policy names may be requested."))
+        }
         if old.openbao.extensions != profile.openbao.extensions {
             out.append(String(localized: "Credential extensions", table: "BaoBuddyCore", comment: "A setting that changed in an imported server profile: extra credentials minted with grants."))
         }
@@ -215,6 +221,12 @@ public struct ProfileImportPlan: Sendable {
                 ? String(localized: "unset", table: "BaoBuddyCore", comment: "Shown in place of an SSH signing role name when none is configured.")
                 : profile.openbao.ssh.role
             out.append(String(localized: "SSH signing (role \(role)): \(mappings)", table: "BaoBuddyCore", comment: "Notice before importing a server profile. %1$@ is the SSH signing role; %2$@ lists host→principal mappings."))
+        }
+        if !profile.openbao.grantPolicyPatterns.isEmpty {
+            out.append(String(localized: "Grant links may name policies that match: \(profile.openbao.grantPolicyPatterns.joined(separator: ", ")) (marked as not in the catalog)", table: "BaoBuddyCore", comment: "Notice before importing a server profile. %@ is a comma-separated list of policy name patterns."))
+        }
+        if !profile.openbao.bundles.isEmpty {
+            out.append(String(localized: "Bundles: \(profile.openbao.bundles.map(\.displayLabel).joined(separator: ", "))", table: "BaoBuddyCore", comment: "Notice before importing a server profile. A bundle is a pre-written grant scope. %@ is a comma-separated list of bundle names."))
         }
         let enabled = profile.openbao.extensions.filter(\.enabled)
         if !enabled.isEmpty {

@@ -21,6 +21,139 @@ struct ApprovalSheetView: View {
         elevated ? BaoTheme.elevated : BaoTheme.brand
     }
 
+    /// One policy that will go on the token: its label, where it lives, whether it reads or writes,
+    /// and always its raw name, so a label can't hide what is requested.
+    private func policyRow(_ detail: GrantPolicyDetail) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            BaoAdaptiveStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(policyTitle(detail))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let place = policyPlace(detail) {
+                        Text(place)
+                            .baoCaption2Font()
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 6)
+                Text(detail.name)
+                    .font(.caption.monospaced())
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Color.secondary.opacity(0.14), in: Capsule())
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            switch detail.access {
+            case .write:
+                Label("Write access", systemImage: "square.and.pencil")
+                    .font(.footnote.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(BaoTheme.elevated)
+            case .read:
+                Label("Read access", systemImage: "eye")
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.secondary)
+            case .noSecrets:
+                Label("No secrets: this policy can't read anything", systemImage: "lock.slash")
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.secondary)
+            case .unknown:
+                if detail.isUncatalogued {
+                    Label(
+                        "Not in this server's catalog. The server decides what \(detail.name) allows.",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(BaoTheme.elevated)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("approvalPolicy-\(detail.name)")
+    }
+
+    private func policyTitle(_ detail: GrantPolicyDetail) -> String {
+        if detail.isNoSecrets {
+            return String(localized: "No secrets", comment: "Title of a policy that grants no access to secrets, in the approval sheet.")
+        }
+        if !detail.label.isEmpty { return detail.label }
+        if detail.isUncatalogued {
+            return String(localized: "Policy not in catalog", comment: "Title of an OpenBao policy the server profile doesn't list, in the approval sheet. The policy's own name is shown next to it.")
+        }
+        return String(localized: "Policy", comment: "Label for an OpenBao policy that has no display name. Shown next to the policy's name.")
+    }
+
+    private func policyPlace(_ detail: GrantPolicyDetail) -> String? {
+        let parts = [detail.group, detail.path].filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Each SSH host with its login, then either a shell or the exact command in a monospaced
+    /// block that wraps and is never truncated.
+    @ViewBuilder
+    private var sshBlock: some View {
+        if let access = request.sshAccess {
+            VStack(alignment: .leading, spacing: 6) {
+                BaoAdaptiveStack(spacing: 6) {
+                    Text("SSH Certificate")
+                        .font(.subheadline)
+                    if !profile.openbao.ssh.role.isEmpty {
+                        Spacer(minLength: 6)
+                        Text("role: \(profile.openbao.ssh.role)", comment: "The OpenBao SSH signing role. %@ is the role's name (not translated).")
+                            .baoCaption2Font(monospaced: true)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(request.sshDetails(profile: profile)) { host in
+                    BaoAdaptiveStack(spacing: 8) {
+                        Text(verbatim: "\(host.user)@\(host.host)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 6)
+                        Text(host.principal)
+                            .font(.caption.monospaced())
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Color.secondary.opacity(0.14), in: Capsule())
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                switch access {
+                case .shell:
+                    Label("Shell: a full login, not limited to one command", systemImage: "terminal")
+                        .font(.footnote.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(BaoTheme.elevated)
+                        .accessibilityIdentifier("approvalSSHShell")
+                case let .command(command):
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("Runs only this command", systemImage: "terminal")
+                            .font(.footnote.weight(.medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(verbatim: command)
+                            .font(.callout.monospaced())
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .accessibilityIdentifier("approvalCommand")
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -79,32 +212,26 @@ struct ApprovalSheetView: View {
                             .foregroundStyle(BaoTheme.elevated)
                     }
 
+                    if let bundleLabel = request.bundleLabel(profile: profile) {
+                        LabeledContent("Bundle") {
+                            Text(bundleLabel)
+                                .multilineTextAlignment(.trailing)
+                        }
+                        .accessibilityIdentifier("approvalBundle")
+                    }
+
+                    // A fixed command is the most specific thing a grant can say, so the SSH block
+                    // comes before the policies and the command is never truncated.
+                    if request.command.isEmpty == false {
+                        sshBlock
+                    }
+
                     if !request.customPolicies.isEmpty || profile.openbao.usesCustomPolicies {
-                        let policyNames = request.openBaoPolicies(profile: profile)
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text("Policies")
                                 .font(.subheadline)
-                            ForEach(policyNames, id: \.self) { name in
-                                let catalogLabel = profile.openbao.policyLabel(for: name)
-                                let extLabel = profile.openbao.enabledExtensions.first(where: { $0.policy == name })?.displayLabel
-                                let displayTitle: String = {
-                                    if catalogLabel != name { return catalogLabel }
-                                    if let extLabel, !extLabel.isEmpty { return extLabel }
-                                    return String(localized: "Policy", comment: "Label for an OpenBao policy that has no display name. Shown next to the policy's name.")
-                                }()
-                                BaoAdaptiveStack(spacing: 8) {
-                                    Text(displayTitle)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                    Spacer(minLength: 6)
-                                    Text(name)
-                                        .font(.caption.monospaced())
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 2)
-                                        .background(Color.secondary.opacity(0.14), in: Capsule())
-                                        .foregroundStyle(.primary)
-                                        .fixedSize(horizontal: capsulesFit, vertical: true)
-                                }
+                            ForEach(request.policyDetails(profile: profile)) { detail in
+                                policyRow(detail)
                             }
                         }
                         .padding(.vertical, 2)
@@ -117,36 +244,8 @@ struct ApprovalSheetView: View {
                         }
                     }
 
-                    if !request.sshHosts.isEmpty {
-                        let matchedHosts = profile.openbao.ssh.hosts.filter { request.sshHosts.contains($0.name) }
-                        VStack(alignment: .leading, spacing: 6) {
-                            BaoAdaptiveStack(spacing: 6) {
-                                Text("SSH Certificate")
-                                    .font(.subheadline)
-                                if !profile.openbao.ssh.role.isEmpty {
-                                    Spacer(minLength: 6)
-                                    Text("role: \(profile.openbao.ssh.role)", comment: "The OpenBao SSH signing role. %@ is the role's name (not translated).")
-                                        .baoCaption2Font(monospaced: true)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            ForEach(matchedHosts) { host in
-                                BaoAdaptiveStack(spacing: 8) {
-                                    Text(verbatim: "\(host.user)@\(host.name)")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                    Spacer(minLength: 6)
-                                    Text(host.principal)
-                                        .font(.caption.monospaced())
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 2)
-                                        .background(Color.secondary.opacity(0.14), in: Capsule())
-                                        .foregroundStyle(.primary)
-                                        .fixedSize(horizontal: capsulesFit, vertical: true)
-                                }
-                            }
-                        }
-                        .padding(.vertical, 2)
+                    if request.command.isEmpty, !request.sshHosts.isEmpty {
+                        sshBlock
                     }
 
                     if request.push {

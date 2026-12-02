@@ -219,7 +219,8 @@ jobs:
     # layout tests actually execute. Xcode and the iOS runtime come from .github/ios-release.json.
     name: iOS App & Layout Tests (${{ matrix.device }})
     runs-on: xcode-27
-    timeout-minutes: 60
+    # The UI suite with the accessibility audits takes about 65 minutes on iPad.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:

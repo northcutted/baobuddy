@@ -129,6 +129,8 @@ bao policy write granter-alice granter-alice.hcl
 
 The token role limits which policies and lifetimes BaoBuddy can mint for this person. List more than one policy as a comma-separated value.
 
+To let grants name one stored secret at a time, add `allowed_policies_glob="item-*"` and generate the policies with `bao-buddy scopes`. See [Scoped grants](SCOPES.md).
+
 ```bash
 bao write auth/token/roles/grant-alice \
   allowed_policies="app-read" \

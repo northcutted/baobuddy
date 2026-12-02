@@ -70,24 +70,30 @@ public enum BaoDemo {
                 grantPolicies: [
                     BaoBuddyPolicy(
                         name: "db-readonly",
-                        label: String(localized: "Database Read-Only", table: "BaoBuddyCore", comment: "Demo mode: display name of a sample OpenBao policy."),
-                        description: String(localized: "Read-only access to staging database secrets", table: "BaoBuddyCore", comment: "Demo mode: description of a sample OpenBao policy."),
+                        label: String(localized: "Staging Database", table: "BaoBuddyCore", comment: "Demo mode: display name of a sample OpenBao policy."),
+                        description: String(localized: "Secrets for the staging database", table: "BaoBuddyCore", comment: "Demo mode: description of a sample OpenBao policy."),
                         elevated: false,
-                        defaultSelected: true
+                        defaultSelected: true,
+                        group: String(localized: "Databases", table: "BaoBuddyCore", comment: "Demo mode: name of a group of sample OpenBao policies."),
+                        write: "db-readwrite",
+                        path: "staging/database"
                     ),
                     BaoBuddyPolicy(
                         name: "app-read",
                         label: String(localized: "App Secrets Read", table: "BaoBuddyCore", comment: "Demo mode: display name of a sample OpenBao policy."),
                         description: String(localized: "Read application runtime configuration", table: "BaoBuddyCore", comment: "Demo mode: description of a sample OpenBao policy."),
                         elevated: false,
-                        defaultSelected: false
+                        defaultSelected: false,
+                        group: String(localized: "Applications", table: "BaoBuddyCore", comment: "Demo mode: name of a group of sample OpenBao policies."),
+                        path: "staging/app"
                     ),
                     BaoBuddyPolicy(
                         name: "k8s-deploy",
                         label: String(localized: "Kubernetes Deploy", table: "BaoBuddyCore", comment: "Demo mode: display name of a sample OpenBao policy."),
                         description: String(localized: "Elevated deployment access to cluster namespaces", table: "BaoBuddyCore", comment: "Demo mode: description of a sample OpenBao policy."),
                         elevated: true,
-                        defaultSelected: false
+                        defaultSelected: false,
+                        group: String(localized: "Clusters", table: "BaoBuddyCore", comment: "Demo mode: name of a group of sample OpenBao policies.")
                     )
                 ],
                 extensions: [dbExt],
@@ -99,7 +105,16 @@ public enum BaoDemo {
                         ? [.init(name: "staging-web", user: "ops", principal: "ops-staging")]
                         : []
                 ),
-                githubAppItem: ""
+                githubAppItem: "",
+                noSecretsPolicy: "demo-no-secrets",
+                bundles: [
+                    BaoBundle(
+                        id: "staging-check",
+                        label: String(localized: "Staging check", table: "BaoBuddyCore", comment: "Demo mode: name of a sample bundle, a pre-written grant scope."),
+                        description: String(localized: "Read the app settings and check how long staging has been up", table: "BaoBuddyCore", comment: "Demo mode: description of a sample bundle, a pre-written grant scope."),
+                        request: remoteTarget ? "HOURS=1 POLICIES=app-read SSH=staging-web CMD=uptime" : "HOURS=1 POLICIES=app-read"
+                    )
+                ]
             ),
             t3Granter: target
         )
@@ -410,12 +425,19 @@ public final class DemoOpenBaoTransport: HTTPTransport, @unchecked Sendable {
         let ttlSeconds = parseDurationSeconds(ttlRaw) ?? 3600
         let nowEpoch = UInt64(max(0, Int64(floor(Date().timeIntervalSince1970))))
         let keyID = body?["key_id"] as? String ?? "baobuddy-demo"
+        // Like a real SSH role, the demo honours the critical options it is sent. A request with a
+        // `force-command` gets a certificate that carries it, plus the usual `permit-pty`.
+        let criticalOptions = (body?["critical_options"] as? [String: String] ?? [:])
+            .sorted { $0.key < $1.key }
+            .map { (name: $0.key, value: $0.value) }
         let cert = OpenSSHCertificate.encodeSynthetic(
             principals: principals.isEmpty ? ["ops"] : principals,
             validAfter: nowEpoch > 30 ? nowEpoch - 30 : 0,
             validBefore: nowEpoch + UInt64(max(1, ttlSeconds)),
             keyID: keyID,
-            comment: "baobuddy-demo"
+            comment: "baobuddy-demo",
+            criticalOptions: criticalOptions,
+            extensions: criticalOptions.isEmpty ? [] : ["permit-pty"]
         )
         return response(url: url, status: 200, json: [
             "data": [

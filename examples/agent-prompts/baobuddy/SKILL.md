@@ -30,6 +30,9 @@ Use this skill whenever a task requires OpenBao / HashiCorp Vault secrets, dynam
      - `target`: `"local"` (this Mac) or `"remote"` (remote SSH receiver host)
      - `hours`: shortest duration needed (default `1` or `2`)
      - `policies`: exact minimal list of policy names
+       Ask for the narrowest scope: one item's policy before a group, read before write (a write variant is a separate policy and always elevated). A name that matches the profile's `policy_patterns` is allowed but shown to the user as not in the catalog. `none` selects the no-secrets policy and needs `ssh` or `extensions` as well.
+     - `bundle`: ID of one of the profile's `bundles`, a pre-written scope. Use it alone, with at most `hours` and `why`.
+     - `ssh` and `command`: SSH hosts, and the one command the certificate may run. Prefer a `command` to a shell. It limits what is started, not what that program can do, and the user reads it before approving.
      - `extensions`: IDs from the profile's `credential_extensions`, only if the task needs those credentials
      - `why`: clear explanation (and ticket ID if required by `audit_policy`)
    - When `opened_ui: true`, tell the user the Touch ID approval prompt is open on their Mac. Otherwise share the returned `deep_link` (for iPhone/Mac) or `cli_command` (its arguments are shell-quoted) for the user to run.
