@@ -149,8 +149,11 @@ Limits:
   Both print a token to the caller. The biometric prompt says so ("Print token to the program
   that asked"), and the JWT scope carries `DIRECT=1`, but if the user approves, the token is in
   the agent's context.
-- An agent that can run `bao-buddy` can read a local grant from the login keychain once the user
-  allows that, like any other same-user process (see [Limitations on macOS](#limitations-on-macos)).
+- An agent that can run `bao-buddy` can use a local grant. `bao-buddy exec` reads it from the login
+  keychain through BaoBuddy's own binary, so any process that can run `bao-buddy` gets the token
+  in a command's environment without a prompt. This is the same same-user exposure as before:
+  other same-user processes can read the item with `security` once the user allows that (see
+  [Limitations on macOS](#limitations-on-macos)).
 - Any agent that can run `bao-buddy` can revoke grants without approval. That's denial of
   service only.
 - `baobuddy_wait_for_grant` reports a matching active grant; it can't tell whether that grant was

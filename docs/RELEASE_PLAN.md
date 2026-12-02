@@ -106,10 +106,12 @@ The helper now requires its provisioned private access group for new biometric a
 - [ ] Sign the helper with the provisioning profile and `keychain-access-groups`; move the key
       handle, local grant, SSH key, and extension artifacts to the data-protection keychain
       (`kSecUseDataProtectionKeychain`), with a one-time migration from the login keychain.
-- [ ] Scripts and agents can no longer read the grant with `security find-generic-password`. Add
-      `bao-buddy exec -- <command>`, which runs the command with `VAULT_TOKEN`/`BAO_TOKEN` (and
-      artifact file paths) in its environment and never prints the token. Update the agent skill,
-      AGENTS snippet, and README.
+- [ ] Scripts and agents can no longer read the grant with `security find-generic-password`.
+      `bao-buddy exec -- <command>` exists: it runs the command with `BAO_TOKEN`/`VAULT_TOKEN` and
+      the profile's `BAO_ADDR`/`VAULT_ADDR` in its environment, never prints the token, and is what
+      the agent skill, AGENTS snippet and docs now recommend. Still open: once the grant moves to
+      the data-protection keychain, `security` can't read it at all; and `exec` doesn't yet give
+      extension credentials (artifact file paths), which are still read with `security`.
 - [ ] Update the threat model and README "macOS limits".
 
 **Done when** a process without the access group can't read or use any BaoBuddy item, verified on

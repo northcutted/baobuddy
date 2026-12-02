@@ -62,6 +62,8 @@ struct BaoBuddyHelperCLI {
                 try await runStatus(args: rest)
             case "revoke":
                 try await runRevoke(args: rest)
+            case "exec":
+                try ExecCommand.run(args: rest)
             case "ssh-key":
                 try runSSHKey(args: rest)
             case "receive":
@@ -786,6 +788,9 @@ struct BaoBuddyHelperCLI {
                                      --policies none picks the no-secrets policy; --bundle ID uses a
                                      pre-written scope; --cmd="CMD" limits SSH to one command)
           revoke --on local|remote   Revoke the grant (remote: through OpenBao by accessor, with Touch ID)
+          exec [--profile NAME] -- COMMAND [ARGS...]
+                                     Run a command with this Mac's grant as BAO_TOKEN/VAULT_TOKEN and
+                                     the profile's BAO_ADDR/VAULT_ADDR (no Keychain password prompt)
           personal-token --why TEXT  Approve a 15-minute token with Touch ID
           ssh-key [--force]          Create the Secure Enclave SSH key for remote delivery and print it
           status [--on all|local|remote]
