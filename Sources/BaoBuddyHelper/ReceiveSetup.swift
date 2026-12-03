@@ -1,5 +1,6 @@
 #if os(macOS)
 import BaoBuddyCore
+import BaoBuddySSH
 import Foundation
 import SystemConfiguration
 
@@ -239,9 +240,18 @@ struct ReceiveSetupEnvironment {
     var hostKeyPath = "/etc/ssh/ssh_host_ed25519_key.pub"
     var remoteLoginAnswers: () -> Bool
     var receiverAvailable: () -> Bool
+    /// Where `listener.json` and `listener-state.json` live.
+    var listenerBase = ReceiverPaths.defaultBase
+    /// The listener's host key line, created when missing. Only `--listener` calls it.
+    var listenerHostKey: () throws -> String = {
+        throw ReceiveError(message: "The listener's host key isn't available here.")
+    }
+    var postListenerChange: () -> Void = {}
+    /// After a change, what the menu bar app's listener reports for `port`.
+    var listenerStatus: (_ port: Int) -> ListenerStatus = { _ in .appNotRunning }
 
     static func live(executable: URL) -> ReceiveSetupEnvironment {
-        ReceiveSetupEnvironment(
+        var env = ReceiveSetupEnvironment(
             authorizedKeys: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh/authorized_keys"),
             executablePath: executable.path,
             computerName: {
@@ -255,6 +265,40 @@ struct ReceiveSetupEnvironment {
             remoteLoginAnswers: { ReceiveSetup.tcpAnswers(host: "127.0.0.1", port: 22, timeout: 1) },
             receiverAvailable: { ReceiveCommand.bundledReceiver(executable: executable) != nil }
         )
+        let base = env.listenerBase
+        env.listenerHostKey = { try SSHHostKeyStore().loadOrCreate().openSSHPublicKey }
+        env.postListenerChange = { ReceiveListener.postChange() }
+        env.listenerStatus = { port in ListenerStatus.wait(base: base, port: port, seconds: 3) }
+        return env
+    }
+}
+
+/// What `receive-setup --listener` found after it told the menu bar app about a change.
+enum ListenerStatus: Equatable {
+    case listening
+    case appNotRunning
+    case notListening(String?)
+
+    /// Polls `listener-state.json` until it shows `port`, for up to `seconds`.
+    static func wait(base: URL, port: Int, seconds: TimeInterval) -> ListenerStatus {
+        let deadline = Date().addingTimeInterval(seconds)
+        var last: ListenerState?
+        repeat {
+            last = ListenerState.read(base: base)
+            if let state = last, state.writerIsAlive, state.listening, state.port == port {
+                return .listening
+            }
+            usleep(100_000)
+        } while Date() < deadline
+        if let state = last, state.writerIsAlive {
+            return .notListening(state.error)
+        }
+        let socket = ReceiverPaths.socketPath(base: base)
+        if let fd = try? ReceiverSocket.connect(path: socket) {
+            close(fd)
+            return .notListening(nil)
+        }
+        return .appNotRunning
     }
 }
 
@@ -308,7 +352,86 @@ enum ReceiveSetup {
         report.append("")
         report.append(remoteLoginSection(env: env))
         report.append("")
-        report.append(hostSection(env: env))
+        let hostKey = readHostKey(at: env.hostKeyPath)
+        let note = hostKey == nil
+            ? "Couldn't read \(env.hostKeyPath). Get the host key with: ssh-keyscan -t ed25519 \(env.localHostName())"
+            : nil
+        report.append(hostSection(env: env, port: 22, hostKey: hostKey, note: note))
+        return report.joined(separator: "\n") + "\n"
+    }
+
+    /// `receive-setup --listener`: registers the key with the menu bar app's built-in listener
+    /// instead of `authorized_keys`. Returns what to print.
+    static func runListener(
+        keyLine: String,
+        profile: BaoProfile,
+        remove: Bool,
+        port: Int?,
+        env: ReceiveSetupEnvironment
+    ) throws -> String {
+        let key = try SSHPublicKey.parse(keyLine)
+        if let port, !ReceiveListener.portRange.contains(port) {
+            throw ReceiveError(message: "Use a port from 1024 to 65535.")
+        }
+        let file = ListenerConfigFile(url: ReceiveListener.configURL(base: env.listenerBase))
+        var config = try file.read()
+
+        if remove {
+            let outcome = config.remove(key, profileID: profile.id)
+            var lines: [String] = []
+            if outcome.removed > 0 {
+                lines.append("Removed this key from \(file.url.path).")
+            } else {
+                lines.append("This key isn't registered with the listener for \"\(profile.displayName)\" in \(file.url.path). Nothing changed.")
+            }
+            if !outcome.otherProfiles.isEmpty {
+                lines.append("The same key is registered for profile \(outcome.otherProfiles.joined(separator: ", ")), so that entry was left alone.")
+            }
+            if config.keys.isEmpty, config.enabled {
+                config.enabled = false
+                lines.append("No keys remain, so the listener is off.")
+            }
+            try file.write(config)
+            env.postListenerChange()
+            return lines.joined(separator: "\n") + "\n"
+        }
+
+        // Fail before touching listener.json if this profile can't be served.
+        _ = try ReceiverConfig.make(
+            profile: profile,
+            directory: ReceiverPaths.profileDirectory(base: env.listenerBase, profileID: profile.id),
+            helperExecutable: env.executablePath
+        )
+        let hostKey = try env.listenerHostKey()
+
+        var report: [String] = []
+        switch try config.add(key, profileID: profile.id) {
+        case .added:
+            report.append("Registered this key in \(file.url.path). It can only deliver, check or end grants for \"\(profile.displayName)\" through BaoBuddy's built-in listener.")
+        case .alreadyRegistered:
+            report.append("This key is already registered in \(file.url.path).")
+        }
+        if let port { config.port = port }
+        config.enabled = true
+        try file.write(config)
+        env.postListenerChange()
+
+        if !env.receiverAvailable() {
+            report.append("Warning: \(ReceiveCommand.missingReceiverMessage) Grants will be refused until you install a build that does.")
+        }
+        report.append("")
+        switch env.listenerStatus(config.port) {
+        case .listening:
+            report.append("Listener: BaoBuddy is running and listening on port \(config.port).")
+        case .appNotRunning:
+            report.append("Listener: BaoBuddy isn't running. Open BaoBuddy: this Mac receives grants only while it runs. Turn on Launch at Login so it starts with your Mac.")
+        case let .notListening(error):
+            var line = "Listener: BaoBuddy is running, but it isn't listening on port \(config.port) yet."
+            if let error, !error.isEmpty { line += " It reported: \(error)" }
+            report.append(line)
+        }
+        report.append("")
+        report.append(hostSection(env: env, port: config.port, hostKey: hostKey))
         return report.joined(separator: "\n") + "\n"
     }
 
@@ -325,24 +448,21 @@ enum ReceiveSetup {
         """
     }
 
-    private static func hostSection(env: ReceiveSetupEnvironment) -> String {
+    private static func hostSection(env: ReceiveSetupEnvironment, port: Int, hostKey: String?, note: String? = nil) -> String {
         let host = env.localHostName()
         let name = env.computerName()
         let user = env.userName()
-        let hostKey = readHostKey(at: env.hostKeyPath)
         let shownKey = hostKey ?? "ssh-ed25519 <paste the key from ssh-keyscan>"
         var out = """
         Add this Mac as a remote host on the iPhone (Settings → Add Server → Remote SSH Target, with Deliver Grants Over SSH on):
           Target Name:         \(name)
           Host or IP:          \(host)
-          Port:                22
+          Port:                \(port)
           SSH User:            \(user)
           Pinned SSH Host Key: \(shownKey)
         """
-        if hostKey == nil {
-            out += "\nCouldn't read \(env.hostKeyPath). Get the host key with: ssh-keyscan -t ed25519 \(host)"
-        }
-        let target = BaoT3GranterConfig(name: name, host: host, port: 22, user: user, hostKey: shownKey)
+        if let note { out += "\n" + note }
+        let target = BaoT3GranterConfig(name: name, host: host, port: port, user: user, hostKey: shownKey)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let json = (try? encoder.encode(target)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"

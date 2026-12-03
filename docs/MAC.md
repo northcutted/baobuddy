@@ -125,18 +125,47 @@ Open **BaoBuddyHelper.app** from Applications. Opened without CLI arguments (fro
 
 Your Mac can be the remote host for grants you approve on your iPhone. The grant arrives over SSH and goes into your login Keychain. It then appears in the menu bar and in `bao-buddy status` like a grant you approved on the Mac. You don’t install a separate receiver: the Mac app contains the [receiver](../receiver/README.md), and the running menu bar app stores the grant.
 
+You can receive them in two ways:
+
+- **BaoBuddy’s built-in listener.** The menu bar app accepts SSH on its own port. You don’t need Remote Login or an administrator account. Use this way unless you already run Remote Login.
+- **Remote Login.** macOS’s own SSH server runs BaoBuddy for the phone’s key.
+
 ### What you need
 
-- BaoBuddy running in the menu bar. macOS keeps the login Keychain locked for programs that SSH starts, so the receiver hands each store operation to the running app. Turn on **Start BaoBuddy at Login** in **Settings → General**. If a request arrives and BaoBuddy isn’t running, the command tries to start it and waits up to five seconds. If it still can’t reach BaoBuddy, the grant is refused and the iPhone revokes the new token.
-- Remote Login turned on for this Mac.
+- BaoBuddy running in the menu bar. Turn on **Start BaoBuddy at Login** in **Settings → General**. With the built-in listener, BaoBuddy is the SSH server, so nothing answers while it’s closed. With Remote Login, macOS keeps the login Keychain locked for programs that SSH starts, so the receiver hands each store operation to the running app. If a request arrives and BaoBuddy isn’t running, the command tries to start it and waits up to five seconds. If it still can’t reach BaoBuddy, the grant is refused and the iPhone revokes the new token.
 - The Mac awake, and reachable from the iPhone on your network or VPN.
 - A saved server profile for the same server the iPhone uses. A profile with an mTLS client identity can’t be used, because the receiver can’t present a client certificate.
 - An SSH key on the iPhone. Create it under **Settings → Remote Host SSH Key**, as described in [Set up a remote host](../receiver/README.md#from-the-iphone-app).
+- For the Remote Login way only: Remote Login turned on for this Mac.
 
-### Set it up
+### Set it up with the built-in listener
 
 1. On the iPhone, tap **Copy SSH Public Key** and send the key to the Mac. Universal Clipboard works.
-2. On the Mac, authorize that key. This example reads it from the clipboard; use `--key "ssh-… "` to pass the line instead.
+2. On the Mac, register that key with the listener. This example reads it from the clipboard; use `--key "ssh-… "` to pass the line instead.
+
+   ```bash
+   pbpaste | "$helper" receive-setup --key - --profile "My Vault" --listener
+   ```
+
+   The command adds the key to `~/.config/baobuddy/listener.json` and turns the listener on. It listens on port 22622. To use another port, add `--port N` with a number from 1024 to 65535. The key can sign in only to deliver, check or end grants for that profile. A key belongs to one profile: if it’s already registered for another one, the command stops and asks you to remove it first.
+3. The command tells BaoBuddy about the change and prints whether it’s listening. If BaoBuddy isn’t running, open it.
+4. If the macOS firewall is on, macOS may ask once whether BaoBuddyHelper may accept incoming connections. Allow it.
+5. Add the Mac as a remote host on the iPhone with the values the command prints: the computer name, `<host name>.local`, the listener’s port, your user name and the listener’s host key. The host key is BaoBuddy’s own, not the one Remote Login uses. The steps are in [Enter it on the iPhone](../receiver/README.md#enter-it-on-the-iphone). The command also prints the same entry as `remote_targets` JSON.
+6. Approve a grant on the iPhone with this Mac as the target.
+
+To stop receiving with that key, run the same command with `--remove`. When no keys remain, the listener turns off and closes its port.
+
+Know what the listener opens up:
+
+- It works only while BaoBuddy runs. When you quit BaoBuddy, the port closes and the iPhone can’t reach the Mac.
+- While BaoBuddy runs, the port is open on every network the Mac joins, not just your home network.
+- Only the keys you registered can sign in. They can deliver, check or end a grant, and nothing else: no shell, terminal or forwarding.
+- The host key is made in the Mac’s Secure Enclave and stays on this Mac. On a Mac without one, BaoBuddy uses a software key in the login Keychain.
+
+### Set it up with Remote Login
+
+1. On the iPhone, tap **Copy SSH Public Key** and send the key to the Mac.
+2. On the Mac, authorize that key:
 
    ```bash
    pbpaste | "$helper" receive-setup --key - --profile "My Vault"
@@ -144,7 +173,7 @@ Your Mac can be the remote host for grants you approve on your iPhone. The grant
 
    The command adds one line to `~/.ssh/authorized_keys`. The line limits the key to `bao-buddy receive` for that profile (`command="…",restrict`). It leaves your other lines as they are. If the key is already authorized in this way, it changes nothing. If the same key is authorized some other way, it stops and asks you to remove that line first.
 3. The command then prints whether Remote Login answers on this Mac. If it doesn’t, turn it on in **System Settings → General → Sharing → Remote Login** and allow only your own user. Allow key logins only, as the command explains.
-4. Add the Mac as a remote host on the iPhone with the values the command prints: the computer name, `<host name>.local`, port 22, your user name and this Mac’s SSH host key. The steps are in [Enter it on the iPhone](../receiver/README.md#enter-it-on-the-iphone). The command also prints the same entry as `remote_targets` JSON.
+4. Add the Mac as a remote host on the iPhone with the values the command prints: the computer name, `<host name>.local`, port 22, your user name and this Mac’s SSH host key. The command also prints the same entry as `remote_targets` JSON.
 5. Approve a grant on the iPhone with this Mac as the target.
 
 To stop receiving, run the same command with `--remove` and the same profile. It deletes only the line it would have written for that key.

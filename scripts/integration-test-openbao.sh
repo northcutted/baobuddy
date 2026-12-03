@@ -109,7 +109,9 @@ POLICY
   token_explicit_max_ttl=2h
 SCOPED_GRANTER="$("${VAULT_BIN}" token create -policy=granter-scoped -no-default-policy -ttl=2m -field=token)"
 SCOPED_TOKEN="$(BAO_TOKEN="${SCOPED_GRANTER}" VAULT_TOKEN="${SCOPED_GRANTER}" "${VAULT_BIN}" token create -role=grant-scoped -policy=item-e2e.router -ttl=1h -field=token)"
-BAO_TOKEN="${SCOPED_TOKEN}" VAULT_TOKEN="${SCOPED_TOKEN}" "${VAULT_BIN}" token lookup -format=json | grep -q '"item-e2e.router"'
+# Capture first: with pipefail, grep -q can close the pipe early and fail the step with SIGPIPE.
+SCOPED_LOOKUP="$(BAO_TOKEN="${SCOPED_TOKEN}" VAULT_TOKEN="${SCOPED_TOKEN}" "${VAULT_BIN}" token lookup -format=json)"
+grep -q '"item-e2e.router"' <<<"${SCOPED_LOOKUP}"
 if BAO_TOKEN="${SCOPED_GRANTER}" VAULT_TOKEN="${SCOPED_GRANTER}" "${VAULT_BIN}" token create -role=grant-scoped -policy=other-thing -ttl=1h >/dev/null 2>&1; then
   echo "error: the token role minted a policy outside allowed_policies and allowed_policies_glob!" >&2
   exit 1
@@ -190,8 +192,8 @@ echo "    install: ${INSTALL_OUT}"
 
 STATUS_OUT="$("${RECEIVER_BIN}" --config "${TMP_DIR}/receiver.json" status)"
 echo "    status:  ${STATUS_OUT}"
-echo "${STATUS_OUT}" | grep -q "Secrets: active"
-echo "${STATUS_OUT}" | grep -q "CHG-42"
+grep -q "Secrets: active" <<<"${STATUS_OUT}"
+grep -q "CHG-42" <<<"${STATUS_OUT}"
 grep -q "baobuddy_receiver_grant_active 1" "${TMP_DIR}/baobuddy.prom"
 
 echo "==> Verifying an audit write failure is visible on a successful install"

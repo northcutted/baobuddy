@@ -16,6 +16,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSPopoverDelegat
     private var refreshTimer: Timer?
     private var clickOutsideMonitor: Any?
     private var receiverStore: ReceiverStoreService?
+    private var receiveListener: ReceiveListenerService?
 
     override init() {
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -37,9 +38,13 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSPopoverDelegat
         let service = ReceiverStoreService(state: state)
         service.start()
         receiverStore = service
+        let listener = ReceiveListenerService()
+        listener.start()
+        receiveListener = listener
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        receiveListener?.stop()
         receiverStore?.stop()
     }
 

@@ -166,12 +166,31 @@ You can still read the token with `security find-generic-password -s openbao-gra
 ### Receiving grants on this Mac
 
 ```bash
-bao-buddy receive-setup --key "ssh-ed25519 AAAA… iphone" --profile "My Vault"   # authorize a device's key
-pbpaste | bao-buddy receive-setup --key - --profile "My Vault"                  # read the key from stdin
-bao-buddy receive-setup --key - --profile "My Vault" --remove < key.pub         # remove that key's line
+pbpaste | bao-buddy receive-setup --key - --profile "My Vault" --listener                # built-in listener, port 22622
+bao-buddy receive-setup --key - --profile "My Vault" --listener --port 40022 < key.pub   # change the listener's port
+bao-buddy receive-setup --key - --profile "My Vault" --listener --remove < key.pub       # remove that key
+bao-buddy receive-setup --key "ssh-ed25519 AAAA… iphone" --profile "My Vault"            # Remote Login: authorize a key
+pbpaste | bao-buddy receive-setup --key - --profile "My Vault"                           # read the key from stdin
+bao-buddy receive-setup --key - --profile "My Vault" --remove < key.pub                  # remove that key's line
 ```
 
-`receive-setup` adds a `command="…",restrict` line for the key to `~/.ssh/authorized_keys`, checks whether Remote Login answers on this Mac, and prints the values to enter for this Mac as a remote host on the iPhone. Without `--profile` it uses the active profile. See [Receive grants approved on your iPhone](MAC.md#receive-grants-approved-on-your-iphone). The line it writes runs `bao-buddy receive`, and the bundled receiver runs `bao-buddy receiver-store`. SSH and the receiver start those two commands; don’t run them by hand.
+With `--listener`, `receive-setup` registers the key with the menu bar app's built-in SSH listener instead of `~/.ssh/authorized_keys`. It turns the listener on, makes sure the listener's host key exists, tells the running app, and prints whether the app is listening and the values to enter on the iPhone. `--port N` (1024–65535) changes the port; without it, the port stays as it was, and the default is 22622. With `--remove`, it removes the key, and turns the listener off when no keys remain. The listener needs no Remote Login, and works only while BaoBuddy runs.
+
+The listener's settings are in `~/.config/baobuddy/listener.json` (mode 0600):
+
+```json
+{
+  "enabled" : true,
+  "keys" : [
+    { "comment" : "iphone", "key" : "ssh-ed25519 AAAA…", "profile_id" : "<profile id>" }
+  ],
+  "port" : 22622
+}
+```
+
+Each key signs in as exactly one profile. BaoBuddy reads the file on every sign-in, so a removed key stops working at once. It ignores the file unless it's a regular file you own that no one else can write. The app reports its state in `~/.config/baobuddy/listener-state.json`.
+
+Without `--listener`, `receive-setup` adds a `command="…",restrict` line for the key to `~/.ssh/authorized_keys`, checks whether Remote Login answers on this Mac, and prints the values to enter for this Mac as a remote host on the iPhone. Without `--profile` it uses the active profile. See [Receive grants approved on your iPhone](MAC.md#receive-grants-approved-on-your-iphone). The line it writes runs `bao-buddy receive`, and the bundled receiver runs `bao-buddy receiver-store`. SSH and the receiver start those two commands; don’t run them by hand.
 
 ### Server administration
 
