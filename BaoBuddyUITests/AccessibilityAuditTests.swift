@@ -84,8 +84,22 @@ final class AccessibilityAuditTests: XCTestCase {
         write.tap()
         let approve = app.buttons["agencySampleApprove"]
         XCTAssertTrue(approve.waitForExistence(timeout: 5), "The offline Agency review opens.")
+        // On iPad the sheet leaves the dimmed Requests list and tabs visible.
+        // Check the modal's own labels directly, including the combined field rows.
+        let checkDetails = UIDevice.current.userInterfaceIdiom == .pad && !isLargestText
+        if checkDetails {
+            for label in ["Read and write", "demo-staging", "All workloads in this workspace can use this access.",
+                          "Update a staging backup schedule", "gr-123456789abcdef012345678"] {
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", label)).firstMatch.exists, label)
+            }
+        }
         let last = app.staticTexts.matching(Self.labelContains("deny or revoke")).firstMatch
         auditScrolling("Agency, write review", until: last, in: app)
+        if checkDetails {
+            for value in ["lab-read, lab-write", "granter@runner.example.invalid", "https://bao.example.invalid"] {
+                XCTAssertTrue(app.descendants(matching: .any).matching(Self.labelContains(value)).firstMatch.exists, value)
+            }
+        }
         XCTAssertTrue(isRevealed(approve, in: app))
         XCTAssertTrue(isRevealed(app.buttons["agencySampleDeny"], in: app))
     }
@@ -381,7 +395,7 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     /// Screens presented as sheets, which on iPad float over the screen they came from.
-    private static let sheetScreens = ["Approve, ", "Recent Activity", "Server editor", "Help & About", "Guided Server Setup"]
+    private static let sheetScreens = ["Agency, write review", "Approve, ", "Recent Activity", "Server editor", "Help & About", "Guided Server Setup"]
 
     /// A text element that lies wholly in view above the pinned Review & Approve button.
     private func isWholeAbovePinnedButton(_ element: any XCUIElementSnapshot, in app: XCUIApplication) -> Bool {
