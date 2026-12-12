@@ -16,6 +16,16 @@ struct BaoBuddyHelperCLI {
             return
         }
         let rest = Array(args.dropFirst())
+        if subcommand == "mcp", !rest.contains("--print-config") {
+            // Keep blocking MCP input off the main thread while a menu app decision is pending.
+            Task.detached {
+                await runSubcommand(subcommand, rest: rest)
+                exit(0)
+            }
+            RunLoop.main.add(Port(), forMode: .default)
+            RunLoop.main.run()
+            return
+        }
         Task {
             await runSubcommand(subcommand, rest: rest)
             exit(0)
@@ -62,6 +72,8 @@ struct BaoBuddyHelperCLI {
                 try await runStatus(args: rest)
             case "revoke":
                 try await runRevoke(args: rest)
+            case "agent-exec":
+                try await ExecCommand.runAgent(args: rest)
             case "exec":
                 try ExecCommand.run(args: rest)
             case "ssh-key":
@@ -811,6 +823,8 @@ struct BaoBuddyHelperCLI {
                                      --policies none picks the no-secrets policy; --bundle ID uses a
                                      pre-written scope; --cmd="CMD" limits SSH to one command)
           revoke --on local|remote   Revoke the grant (remote: through OpenBao by accessor, with Touch ID)
+          agent-exec GRANT_ID PROFILE_ID -- COMMAND [ARGS...]
+                                     Use only the grant returned by baobuddy_request_access.
           exec [--profile NAME] -- COMMAND [ARGS...]
                                      Run a command with this Mac's grant as BAO_TOKEN/VAULT_TOKEN and
                                      the profile's BAO_ADDR/VAULT_ADDR (no Keychain password prompt)

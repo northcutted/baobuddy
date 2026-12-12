@@ -170,7 +170,14 @@ Main and manual runs always run the full suite. The required **CI Gate** verifie
   release's `baobuddy.rb` to `homebrew-tap/Casks/` and check a clean install
   (docs/RELEASE_PLAN.md, Phase 5).
 - **Receiver:** push a tag such as `receiver-v0.1.0` on the intended commit, or run **Release Receiver** from `main` with version `0.1.0`. Approve the `receiver-release` deployment. A tag push publishes the release. Manual runs default to a draft and create the tag at the exact build commit. To publish that draft, publish it in GitHub Releases or rerun from the same commit with **Keep the GitHub release as a draft** cleared. Each release contains the five platform binaries and their checksum manifest.
-- **iOS:** each push to `main` runs **Release Prep**, which builds a verified candidate. Run
-  **Release** with action *Upload to TestFlight* and that run's URL. Set the repository
-  variable `RELEASE_DISTRIBUTION_ENABLED=true` only once a TestFlight build has been checked.
-  See the platform's [operations guide](https://github.com/northcutted/ios-release-workflows/blob/a3c32bcae61a8a174f3c5ea6a4ba0b623aaaf33a/docs/operations.md).
+
+### Send an iOS build to TestFlight
+
+1. Merge the reviewed PR after **CI Gate** passes. Check **PR Checks**, **Release Prep**, and, for documentation changes, **Docs Site** on the resulting `main` commit.
+2. Open the successful **Release Prep** run on that commit. Record the version, build number, and artifact digest. Copy the run URL.
+3. With `TESTFLIGHT_CANARY_ENABLED=true`, choose **Release → Run workflow** on `main`. Select **Upload to TestFlight** and paste the run URL into **Source**. Keep `RELEASE_DISTRIBUTION_ENABLED` disabled for a private beta.
+4. Wait for Apple to finish processing. Compare the version and build number with the prepared candidate. Confirm that your internal tester can see that build before starting device checks.
+
+A successful upload does not invite testers. Check your internal group’s build assignment in App Store Connect. Use the [pilot checklist](RELEASE_PLAN.md#private-pilot-checks) and [Agency walkthrough](AGENCY.md) for device acceptance. App Store staging and submission are separate decisions.
+
+See the platform’s [operations guide](https://github.com/northcutted/ios-release-workflows/blob/a3c32bcae61a8a174f3c5ea6a4ba0b623aaaf33a/docs/operations.md).

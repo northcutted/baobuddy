@@ -4,6 +4,22 @@
 
 If you’re setting things up for the first time, start with [your first local grant](../examples/quickstart/README.md) or [the setup guide for your own server](SETUP.md). These checks help narrow down where a request stopped.
 
+## An Agency request does not open
+
+Exit Demo Mode before opening a real link. On the approving device, open **Agency Ops → Grants** and find the same ID under **Request details**. If the request is still pending, choose **Review in BaoBuddy**. A workspace with a pending request or active grant cannot start a second one.
+
+If BaoBuddy reports a profile mismatch, check the profile name, read and write policies, and pinned receiver with your operator. A profile name must identify exactly one saved server. If a key changed, verify the replacement independently before importing it. [Connect your site](AGENCY.md#connect-your-site)
+
+## Agency cannot confirm revocation
+
+In **Grants → Recent activity**, find the request ID. **OpenBao confirmed** means the issuer accepted the revocation. If you see **OpenBao revocation unconfirmed**, record the original expiration time. Have the issuer operator check the grant. Treat the token as potentially usable until revocation is confirmed or the token expires. A failed read through Agency alone cannot prove that the issuer revoked the token.
+
+## A Mac agent is still waiting
+
+Open **Settings → Integrations** on the Mac. If you review on iPhone, keep BaoBuddy open in **Requests** with the paired Mac selected. Both devices need to reach each other. A suspended phone cannot discover a new task.
+
+If the client timed out, check **Task history** on the Mac before trying again. Review any remaining access on the phone. [Recover or end a task](../examples/agent-prompts/README.md#recover-or-end-access)
+
 ## The app opens but can’t reach my server
 
 **Applies to:** iPhone app, Mac app

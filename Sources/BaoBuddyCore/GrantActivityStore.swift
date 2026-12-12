@@ -36,6 +36,7 @@ public struct GrantActivityEntry: Codable, Equatable, Identifiable, Sendable {
     public let targetName: String
     public let policies: [String]
     public let hours: Int
+    public let minutes: Int?
     public let why: String
     public let elevated: Bool
     public let via: String
@@ -49,6 +50,7 @@ public struct GrantActivityEntry: Codable, Equatable, Identifiable, Sendable {
         targetName: String,
         policies: [String] = [],
         hours: Int = 0,
+        minutes: Int? = nil,
         why: String = "",
         elevated: Bool = false,
         via: String
@@ -61,6 +63,7 @@ public struct GrantActivityEntry: Codable, Equatable, Identifiable, Sendable {
         self.targetName = targetName
         self.policies = policies
         self.hours = hours
+        self.minutes = minutes
         self.why = why
         self.elevated = elevated
         self.via = via
@@ -135,7 +138,7 @@ public struct GrantActivityStore: Sendable {
                 entry.namespace,
                 entry.targetName,
                 entry.policies.joined(separator: ";"),
-                String(entry.hours),
+                entry.minutes.map { String(Double($0) / 60) } ?? String(entry.hours),
                 entry.elevated ? "true" : "false",
                 entry.via,
                 entry.why

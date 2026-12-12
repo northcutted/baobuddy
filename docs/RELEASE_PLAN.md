@@ -5,6 +5,14 @@ the documentation we give them. Each phase lists its owner and the condition tha
 **Maintainer** means a step only you can do (accounts, secrets, Apple). **Code** means changes in
 this repository.
 
+## Private pilot checks
+
+- [ ] Record the source revision, patch digest, signed archive digest, signing team and build number. Keep Mac, receiver and iOS artifacts paired in the release record.
+- [ ] On an enrolled iPhone, verify a clean install, Face ID approval and cancellation, loss of connectivity, wrong-site refusal, expiry and issuer-confirmed revocation. Check large text and VoiceOver on the installed build.
+- [ ] On a clean Mac, verify the signed helper’s Keychain access, Touch ID cancellation, pairing, removal and denial. Confirm a second app cannot read the signing handle. Verify notarization before distributing the Mac archive.
+- [ ] Run a fresh installation from the client kit with an independent operator. Record an allowed read, denied access outside the approved policy, denial after revoke and refusal to deliver to a replaced receiver.
+- [ ] Confirm the privacy and encryption answers for this binary, including the SSH implementation. Check screenshots against shipped screens, review notes, links and App Store Connect metadata. Keep beta distribution, submission and production release as separate approval steps.
+
 ## Decisions
 
 | Decision | Choice |

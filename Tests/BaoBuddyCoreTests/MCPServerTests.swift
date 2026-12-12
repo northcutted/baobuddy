@@ -2,7 +2,7 @@
 import Foundation
 import XCTest
 
-private final class MockMCPBackend: BaoMCPBackend, @unchecked Sendable {
+final class MockMCPBackend: BaoMCPBackend, @unchecked Sendable {
     var profiles: [BaoProfile]
     var localActive: Bool = false
     var openedLinks: [String] = []
@@ -54,7 +54,199 @@ private final class MockMCPBackend: BaoMCPBackend, @unchecked Sendable {
     }
 }
 
+private actor TestAccessProvider: AgentAccessProvider {
+    let decision: AgentAccessDecision
+    private(set) var requests: [AgentAccessRequest] = []
+    private(set) var closed: [UUID] = []
+
+    init(_ decision: AgentAccessDecision) { self.decision = decision }
+
+    func requestAccess(_ request: AgentAccessRequest) async -> AgentAccessDecision {
+        requests.append(request)
+        return decision
+    }
+
+    func endAccess(id: UUID) async -> AgentAccessEnd {
+        guard requests.contains(where: { $0.id == id }) else { return .unknown }
+        closed.append(id)
+        return .revoked
+    }
+}
+
 final class MCPServerTests: XCTestCase {
+    private let localRequest = #"{"policies":["db-readonly"],"why":"CHG-102"}"#
+
+    private func accessJSON(_ server: BaoMCPServer, _ args: String, ending: Bool = false) async throws -> [String: Any] {
+        let reply = try await toolResult(server, ending ? "baobuddy_end_access" : "baobuddy_request_access", args)
+        XCTAssertFalse(reply.isError)
+        let envelope = try XCTUnwrap(try decodeJSON(reply.text)["result"] as? [String: Any])
+        let content = try XCTUnwrap(envelope["content"] as? [[String: Any]])
+        return try decodeJSON(try XCTUnwrap(content.first?["text"] as? String))
+    }
+
+    func testShortRequestsPreserveExactDeadlineAndRejectAnyWidening() async throws {
+        let profile = sampleProfile()
+        let agent = TestAccessProvider(.denied)
+        let server = BaoMCPServer(backend: MockMCPBackend(profiles: [profile]), agentAccess: agent)
+        for duration in [15, 30, 45] {
+            _ = try await accessJSON(server, #"{"policies":["db-readonly"],"why":"CHG-7","minutes":\#(duration)}"#)
+        }
+        let requests = await agent.requests
+        XCTAssertEqual(requests.map(\.grant.ttlSeconds), [900, 1800, 2700])
+        let request = try XCTUnwrap(requests.first)
+        let task = AgentTask(request: request)
+        let signed = request.grant.auditScope(profile: profile)
+        XCTAssertTrue(signed.hasPrefix("TASK=\(task.id.uuidString) MINUTES=15 "))
+        XCTAssertEqual(try task.validated(profile: profile).grant.agentID, task.id)
+        func verify(_ seconds: Int = 900, scope: String = "", policies: [String] = ["db-readonly"],
+                    verified: Bool = true) throws {
+            let info = TokenLookupInfo(ttlSeconds: seconds, policies: policies, displayName: "", why: "CHG-7",
+                                       scope: scope.isEmpty ? signed : scope, destination: "remote", isNonrenewableOrphan: verified)
+            try task.verify(info, profile: profile, destination: "remote")
+        }
+        try verify()
+        XCTAssertThrowsError(try verify(901))
+        XCTAssertThrowsError(try verify(0))
+        XCTAssertThrowsError(try verify(scope: "different"))
+        XCTAssertThrowsError(try verify(policies: ["db-readonly", "unexpected"]))
+        XCTAssertThrowsError(try verify(verified: false))
+        var different = profile
+        different.openbao.namespace = "another"
+        XCTAssertThrowsError(try task.validated(profile: different))
+        for arguments in [#""minutes":5"#, #""minutes":30,"hours":1"#, #""minutes":"15""#, #""minutes":0"#] {
+            let reply = try await toolResult(server, "baobuddy_request_access",
+                #"{"policies":["db-readonly"],"why":"CHG-7",\#(arguments)}"#)
+            XCTAssertTrue(reply.isError)
+        }
+        let count = await agent.requests.count
+        XCTAssertEqual(count, 3)
+    }
+
+    func testDedicatedRequestsNeverUseOrRevokeAnExistingGrant() async throws {
+        let backend = MockMCPBackend(profiles: [sampleProfile()])
+        backend.localActive = true
+        let agent = TestAccessProvider(.ready(expiresAt: Date().addingTimeInterval(300)))
+        let server = BaoMCPServer(backend: backend, agentAccess: agent)
+        let first = try await accessJSON(server, localRequest)
+        let second = try await accessJSON(server, localRequest)
+        let requests = await agent.requests
+        XCTAssertEqual(requests.count, 2)
+        let request = try XCTUnwrap(requests.first)
+        XCTAssertEqual(request.grant.hours, 1)
+        XCTAssertEqual(request.grant.customPolicies, ["db-readonly"])
+        XCTAssertEqual(first["approved"] as? Bool, true)
+        XCTAssertEqual(first["exec_prefix"] as? [String], ["bao-buddy", "agent-exec", request.id.uuidString, "prod", "--"])
+        XCTAssertEqual(first["grant_id"] as? String, request.id.uuidString)
+        XCTAssertNotEqual(first["grant_id"] as? String, second["grant_id"] as? String)
+        XCTAssertEqual(Set(first.keys), ["approved", "state", "grant_id", "expires_at", "policies", "exec_prefix", "next_step"])
+        let end = try await accessJSON(server, #"{"grant_id":"\#(request.id.uuidString)"}"#, ending: true)
+        XCTAssertEqual(end["revoked_on_server"] as? Bool, true)
+        let unknown = try await accessJSON(server, #"{"grant_id":"\#(UUID().uuidString)"}"#, ending: true)
+        XCTAssertEqual(unknown["revoked_on_server"] as? Bool, false)
+        let closed = await agent.closed
+        XCTAssertEqual(closed, [request.id])
+        for tool in ["baobuddy_status", "baobuddy_wait_for_grant", "baobuddy_revoke_grant"] {
+            let result = try await toolResult(server, tool, #"{"grant_id":"\#(request.id.uuidString)","target":"local"}"#)
+            XCTAssertTrue(result.isError, tool)
+        }
+        XCTAssertTrue(backend.localActive)
+        XCTAssertTrue(backend.openedLinks.isEmpty)
+        XCTAssertTrue(backend.revokedTargets.isEmpty)
+    }
+
+    func testDenialTimeoutAndLateResultCannotResumeUsingMatchingStatus() async throws {
+        let backend = MockMCPBackend(profiles: [sampleProfile()])
+        backend.localActive = true
+        let outcomes: [(AgentAccessDecision, String)] = [
+            (.denied, "denied"), (.timedOut, "timed_out"), (.failed, "failed"), (.cleanupPending, "cleanup_pending"),
+            (.ready(expiresAt: .distantPast), "expired_or_cancelled")
+        ]
+        for (decision, expected) in outcomes {
+            let agent = TestAccessProvider(decision)
+            let result = try await accessJSON(BaoMCPServer(backend: backend, agentAccess: agent), localRequest)
+            XCTAssertEqual(result["approved"] as? Bool, false)
+            XCTAssertEqual(result["state"] as? String, expected)
+            XCTAssertNil(result["exec_prefix"])
+            let closed = await agent.closed
+            XCTAssertEqual(closed.count, expected == "expired_or_cancelled" ? 1 : 0)
+        }
+    }
+
+    func testAgentAccessScopeValidationPrecedesReview() async throws {
+        let backend = MockMCPBackend(profiles: [sampleProfile()])
+        let provider = TestAccessProvider(.denied)
+        let server = BaoMCPServer(backend: backend, agentAccess: provider)
+        for args in [
+            #"{"why":"CHG-1"}"#,
+            #"{"why":"CHG-1","policies":["1"]}"#,
+            #"{"why":"CHG-1","policies":["all"]}"#,
+            #"{"why":"CHG-1","policies":["db-readonly"],"target":"remote"}"#,
+            #"{"why":"CHG-1","policies":["db-readonly"],"hours":5}"#,
+            #"{"why":"CHG-1","policies":["db-readonly"],"grant_id":"preselected"}"#,
+            #"{"why":"CHG-1","policies":["db-readonly"],"bundle":"other"}"#,
+            #"{"why":"CHG-1","policies":["db-readonly"],"write":true}"#,
+            #"{"why":"unticketed","policies":["k8s-deploy"]}"#,
+            #"{"why":"CHG-1","policies":["missing"]}"#
+        ] {
+            let reply = try await toolResult(server, "baobuddy_request_access", args)
+            XCTAssertTrue(reply.isError, args)
+        }
+        let requests = await provider.requests
+        XCTAssertTrue(requests.isEmpty)
+        let noProvider = try await toolResult(BaoMCPServer(backend: backend), "baobuddy_request_access", localRequest)
+        XCTAssertTrue(noProvider.isError)
+    }
+
+    func testLocalPromptsUseTheTaskGrantFlowWhenAvailable() async throws {
+        let backend = MockMCPBackend(profiles: [sampleProfile()])
+        let server = BaoMCPServer(backend: backend, agentAccess: TestAccessProvider(.denied))
+        for name in ["request-readonly-access", "request-elevated-deploy", "agents-md-rule", "finish-and-revoke"] {
+            let raw = await server.handleLine(#"{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":"\#(name)"}}"#)
+            let reply = try XCTUnwrap(raw)
+            XCTAssertTrue(reply.contains("baobuddy_end_access"), name)
+            if name != "finish-and-revoke" {
+                XCTAssertTrue(reply.contains("baobuddy_request_access"), name)
+                XCTAssertTrue(reply.contains("exec_prefix"), name)
+            }
+        }
+    }
+
+    func testRestrictedKeysAreExplicitAndAdditive() async throws {
+        var profile = sampleProfile()
+        profile.openbao.grantPolicies = []
+        profile.openbao.keys = [.init(name: "reports", item: "staging/report"), .init(name: "billing", item: "billing")]
+        profile.openbao.policies.read = "base"
+        profile.openbao.policies.keyPrefix = "read-"
+        let provider = TestAccessProvider(.ready(expiresAt: Date().addingTimeInterval(300)))
+        let server = BaoMCPServer(backend: MockMCPBackend(profiles: [profile]), agentAccess: provider,
+                                  agentExecutable: "/My App/Helper")
+        for selector in ["all", "yes", "1", "none", "other"] {
+            let reply = try await toolResult(server, "baobuddy_request_access", #"{"keys":["\#(selector)"],"why":"CHG-1"}"#)
+            XCTAssertTrue(reply.isError, selector)
+        }
+        let result = try await accessJSON(server, #"{"why":"CHG-1","keys":["reports"]}"#)
+        XCTAssertEqual(result["policies"] as? [String], ["base", "read-reports"])
+        XCTAssertEqual((result["exec_prefix"] as? [String])?.first, "/My App/Helper")
+        let requests = await provider.requests
+        XCTAssertEqual(requests.count, 1)
+        let discovery = try await toolResult(server, "baobuddy_list_profiles", "{}")
+        XCTAssertTrue(discovery.text.contains("base_plus_keys"))
+        XCTAssertTrue(discovery.text.contains("reports"))
+        XCTAssertFalse(discovery.text.contains("staging/report"))
+    }
+
+    func testAgentRequestUsesExpandedBundle() async throws {
+        var profile = sampleProfile()
+        profile.openbao.bundles = [BaoBundle(id: "reports", request: "HOURS=2 POLICIES=db-readonly")]
+        let provider = TestAccessProvider(.denied)
+        let server = BaoMCPServer(backend: MockMCPBackend(profiles: [profile]), agentAccess: provider)
+        _ = try await accessJSON(server, #"{"bundle":"reports","why":"CHG-99"}"#)
+        let requests = await provider.requests
+        let request = try XCTUnwrap(requests.first)
+        XCTAssertEqual(request.grant.hours, 2)
+        XCTAssertEqual(request.grant.openBaoPolicies(profile: profile), ["db-readonly"])
+    }
+
     private func sampleProfile() -> BaoProfile {
         BaoProfile(
             id: "prod",
@@ -240,5 +432,6 @@ final class MCPServerTests: XCTestCase {
 
         let codexTOML = BaoAgentPrompts.renderCodexMCPConfigTOML()
         XCTAssertTrue(codexTOML.contains("[mcp_servers.baobuddy]"))
+        XCTAssertTrue(codexTOML.contains("tool_timeout_sec = 120"))
     }
 }

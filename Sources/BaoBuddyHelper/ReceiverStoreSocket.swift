@@ -156,7 +156,7 @@ final class ReceiverStoreServer: @unchecked Sendable {
     private static let maxConnections = 16
 
     private let socketPath: String
-    private let handler: ReceiverStoreHandler
+    private let respond: @Sendable (Data) -> Data
     private let readTimeout: TimeInterval
     private let maxMessageBytes: Int
     private let log: @Sendable (String) -> Void
@@ -167,15 +167,26 @@ final class ReceiverStoreServer: @unchecked Sendable {
     private var running = false
     private var active = 0
 
-    init(
+    convenience init(
         socketPath: String,
         handler: ReceiverStoreHandler,
         readTimeout: TimeInterval = 5,
         maxMessageBytes: Int = ReceiverStoreWire.maxMessageBytes,
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
+        self.init(socketPath: socketPath, respond: { handler.handle($0) },
+                  readTimeout: readTimeout, maxMessageBytes: maxMessageBytes, log: log)
+    }
+
+    init(
+        socketPath: String,
+        respond: @escaping @Sendable (Data) -> Data,
+        readTimeout: TimeInterval = 5,
+        maxMessageBytes: Int = ReceiverStoreWire.maxMessageBytes,
+        log: @escaping @Sendable (String) -> Void = { _ in }
+    ) {
         self.socketPath = socketPath
-        self.handler = handler
+        self.respond = respond
         self.readTimeout = readTimeout
         self.maxMessageBytes = maxMessageBytes
         self.log = log
@@ -275,7 +286,7 @@ final class ReceiverStoreServer: @unchecked Sendable {
         let answer: Data
         switch ReceiverSocket.readMessage(fd: client, maxBytes: maxMessageBytes, deadline: deadline) {
         case let .message(request):
-            answer = handler.handle(request)
+            answer = respond(request)
         case .tooLarge:
             answer = ReceiverStoreHandler.errorResponse("The request is too large.")
         case .timedOut:

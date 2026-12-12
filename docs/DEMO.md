@@ -1,10 +1,21 @@
 # Try a grant without a server
 
-**Applies to:** iPhone app
+**For iPhone and Mac**
 
 The iOS demo gives you a pretend OpenBao server and build runner. You can approve a request, see its time limit, and revoke it without entering an address or connecting to a host. This page is for anyone who wants to see how BaoBuddy works before setting up a server.
 
-## Open the demo
+## Review a sample Agency request
+
+No pairing, account, server or Agency installation is required. The request and decisions stay in memory. These actions never sign a grant or send a decision to Agency.
+
+1. On iPhone, tap **Try Demo** on the welcome screen, then **Try an Agency request** on the Grants tab. If you already have a server, use **Settings → Try Demo Mode** first. On Mac, open **Settings → Integrations → Agency workspace**.
+2. Choose **Review read access**. Check the workspace `demo-staging`, one-hour duration, reason, request ID, issuer, receiver and `lab-read` policy. Access applies to every workload in the workspace.
+3. Choose **Simulate approval**, then **End sample access**. Choose **Try again** and **Review write access**. Check that both `lab-read` and `lab-write` appear. Choose **Deny** and verify that access never becomes active.
+4. On iPhone, tap **Exit Demo Mode** in Requests to return to your saved servers. Links received during practice are ignored. Reopen a real request from Agency Ops after leaving the demo.
+
+For a [live Agency request](AGENCY.md), always check the reason and request ID against **Grants** in Agency Ops. Approve in BaoBuddy. Close the review to leave it pending. Use Agency Ops to deny or revoke access.
+
+## Try a simulated server on iPhone
 
 1. Use the Xcode version named in [the project configuration](../.github/ios-release.json). From the source checkout, open `BaoBuddy.xcodeproj` in Xcode. Choose the **BaoBuddy** scheme, select an iPhone simulator, and press **⌘R**. The simulator uses a software signing key. For the hardware experience, run a signed build on your own iPhone.
 2. Tap **Try Demo** on the welcome screen. If you already have a profile, open **Settings → Try Demo Mode**. Look for the **Demo Mode** banner and **Demo OpenBao** on the Grants tab.

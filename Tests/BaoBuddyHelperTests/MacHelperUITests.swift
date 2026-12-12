@@ -1,8 +1,8 @@
 #if os(macOS)
 import BaoBuddyCore
+@testable import BaoBuddyHelper
 import Foundation
 import XCTest
-@testable import BaoBuddyHelper
 
 @MainActor
 final class MacHelperUITests: XCTestCase {
@@ -70,6 +70,56 @@ final class MacHelperUITests: XCTestCase {
             cancelExpiryNotification: { _ in },
             detectBiometry: { ("Touch ID", "touchid") }
         )
+    }
+
+    func testAgencyReviewKeepsTheRemoteScopeAndRechecksSavedReceiver() async throws {
+        let home = makeProfile(id: "home", name: "Home", address: "https://home.example")
+        var agency = makeProfile(id: "ops", name: "Agency", address: "https://bao.example",
+                                 targets: [makeTarget(name: "Receiver", host: "ops.example")])
+        agency.openbao.grantPolicies = []
+        agency.openbao.policies = .init(read: "lab-read", write: "lab-write")
+        var collection = ProfileCollection(activeProfileID: home.id, profiles: [home, agency])
+        var deps = baseDeps(collection: collection)
+        deps.loadProfileCollection = { collection }
+        deps.readLocalGrant = { _ in
+            XCTFail("Agency delivery must not refresh the active server")
+            return nil
+        }
+        deps.remoteRunningTasks = { _ in
+            XCTFail("Agency uses its own workspace inbox")
+            return RunningTasksResult(tasks: [], brokerUnavailable: true)
+        }
+        var confirmed: [GrantRequest] = []
+        deps.executeGrant = { target, request, _ in
+            XCTAssertEqual(target, agency)
+            confirmed.append(request)
+            return GrantOutcome(message: "Received")
+        }
+        let state = MenuBarState(dependencies: deps)
+        let read = "baobuddy://grant?profile=Agency&target=remote&r=HOURS%3D1%20WHY%3Dlab-ops%3A%20agency%20gr-0123456789abcdef01234567%3A%20Check%20health"
+        for write in [false, true] {
+            let link = write ? read.replacingOccurrences(of: "%20WHY", with: "%20WRITE%3D1%20WHY") : read
+            state.handleIncomingURL(try XCTUnwrap(URL(string: link)))
+            let review = try XCTUnwrap(state.pendingDeepLink)
+            XCTAssertEqual(review.request.agency?.workspace, "lab-ops")
+            XCTAssertEqual(review.request.agency?.reason, "Check health")
+            XCTAssertEqual(review.request.write, write)
+            XCTAssertEqual(review.request.target, .t3)
+            XCTAssertEqual(review.profile, agency)
+            XCTAssertFalse(review.isCheckingTasks)
+            XCTAssertEqual(state.profile, home)
+            await state.approvePendingDeepLink()
+            XCTAssertEqual(confirmed.last, review.request)
+            XCTAssertEqual(confirmed.last?.why, "lab-ops: agency gr-0123456789abcdef01234567: Check health")
+        }
+        state.handleIncomingURL(try XCTUnwrap(URL(string: read)))
+        collection.profiles[1].remoteTargets[0].user = "different"
+        await state.approvePendingDeepLink()
+        XCTAssertNotNil(state.errorMessage)
+        XCTAssertEqual(confirmed.count, 2)
+        state.handleIncomingURL(try XCTUnwrap(URL(string: read + "&target=local")))
+        XCTAssertNil(state.pendingDeepLink)
+        XCTAssertNotNil(state.errorMessage)
     }
 
     // MARK: - 1. Local read / issuer errors & local revoke cleanup retry

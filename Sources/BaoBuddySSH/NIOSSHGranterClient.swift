@@ -26,6 +26,21 @@ public final class NIOSSHGranterClient: T3GranterTransport, Sendable {
         self.init(config: config, identity: .ed25519(privateKey), timeoutSeconds: timeoutSeconds)
     }
 
+    /// A dedicated, non-shell command. Never surface remote stderr or submitted token bytes to the UI.
+    public func agent(_ message: AgentPhoneCommand) async throws -> AgentPhoneReply {
+        do {
+            let data = try JSONEncoder().encode(message)
+            guard data.count <= 16_384, let text = String(data: data, encoding: .utf8) else { throw AgentTaskError.mismatch }
+            let out = try await runExec(command: "agent-v1", stdin: text)
+            let reply = try JSONDecoder().decode(AgentPhoneReply.self, from: Data(out.utf8))
+            guard reply.tasks.count <= 24, Set(reply.tasks.map(\.id)).count == reply.tasks.count,
+                  reply.updated?.id == message.id else { throw AgentTaskError.mismatch }
+            return reply
+        } catch {
+            throw AgentTaskError.unavailable
+        }
+    }
+
     public func runningTasks() async -> RunningTasksResult {
         do {
             let output = try await runExec(command: "tasks", stdin: nil)

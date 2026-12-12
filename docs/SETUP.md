@@ -1,6 +1,6 @@
 # Set up BaoBuddy
 
-This page lists the setup steps in order and links to the page for each one. You need an OpenBao or HashiCorp Vault server that you can administer.
+If an operator gave you an Agency profile, [connect your workspace](AGENCY.md#connect-your-site). To set up your own server, you need administrative access to OpenBao or HashiCorp Vault.
 
 The iPhone app and the Mac app are independent. Set up one or both. [Which parts do I need?](../README.md#which-parts-do-i-need)
 
@@ -12,7 +12,7 @@ If you don’t have a server yet, you can practise with the Mac app on a [dispos
 
 ## 2. Set up an app
 
-- [Set up the iPhone app](IPHONE.md). No Mac helper is needed on your server or beside your phone, although you need Xcode to install the app.
+- [Set up the iPhone app](IPHONE.md). A TestFlight invitation lets you install the beta directly on your phone. Building from source requires a Mac with Xcode.
 - [Set up the Mac app](MAC.md). No iPhone is needed.
 
 If you use both, read [Use the iPhone and Mac apps together](BOTH.md).

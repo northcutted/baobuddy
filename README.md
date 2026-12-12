@@ -1,11 +1,13 @@
 # BaoBuddy
 
-Sometimes a script needs a secret for an hour. BaoBuddy lets you pick the permissions and the time limit on your iPhone or Mac, then approve the request with Face ID or Touch ID. Your existing OpenBao or HashiCorp Vault server issues the token.
+Give a script, an agent, or an Agency workspace temporary access to secrets. Review the destination, permissions, and time limit on your iPhone or Mac. Approve with Face ID or Touch ID. Your OpenBao or HashiCorp Vault server issues the token.
 
-You can use the token yourself, save it in your Mac’s Keychain, or send it to a machine that runs the script. Only the last option needs the receiver. The destination’s existing SSH service starts the receiver when there’s work to do. You don’t need a separate BaoBuddy server.
+You can use the token yourself, save it in your Mac’s Keychain, or deliver it to a receiver over SSH. BaoBuddy connects directly to your server.
 
 ## Start here
 
+- **Using Agency Ops?** [Review a workspace request](docs/AGENCY.md). Try it offline, then connect your site. A grant covers the whole workspace.
+- **Running an agent on your Mac?** [Connect your MCP client](examples/agent-prompts/README.md). Review a task on the Mac or a paired iPhone. The agent can resume after approval.
 - **Curious what an approval looks like?** [Try the iPhone demo](docs/DEMO.md). The simulator works, and the demo runs offline.
 - **Have a Mac with Touch ID and a provisioned helper?** [Make your first local grant](examples/quickstart/README.md) against a disposable OpenBao server. You’ll approve one hour of read access and revoke it.
 - **Ready to use your own server?** [Set up BaoBuddy](docs/SETUP.md): [prepare the server](docs/SERVER.md), then set up the [iPhone app](docs/IPHONE.md), the [Mac app](docs/MAC.md), or [both](docs/BOTH.md).
@@ -31,7 +33,7 @@ The iPhone app and the Mac app are independent. You need at least one. Either on
 
 Your private signing key stays on the device. The server verifies the signature and enforces the allowed policies and maximum lifetime. BaoBuddy checks that the token it received matches the request you saw. The server cannot independently verify what appeared on your screen.
 
-For remote delivery, the receiver checks the token with the server before writing the credential files. The workload can then use the token itself. Revoking the token stops future Vault requests. Secrets the workload has already read can still be in its memory or files. [Read the threat model](docs/THREAT_MODEL.md).
+For remote delivery, the receiver checks the token with the server. A standalone receiver can write credential files for the workload. Agency keeps the token at its gateway and handles requests for the approved workspace. Revoking the token stops future Vault requests. Secrets the workload has already read can still be in its memory or files. [Read the threat model](docs/THREAT_MODEL.md).
 
 A script with access to a bearer token can use it until it expires or you revoke it. The CLI’s direct mode prints the token to the caller. For an agent, choose Mac Keychain storage or a remote target so you can keep the token out of its chat transcript.
 
@@ -41,6 +43,7 @@ A script with access to a bearer token can use it until it expires or you revoke
 - [Workload file permissions on a remote host](receiver/README.md#share-credentials-with-a-workload)
 - [Add database credentials or other secret engines to a grant](docs/EXTENSIONS.md)
 - [Grant one secret, or one SSH command, at a time](docs/SCOPES.md)
-- [Agent requests and example prompts](examples/agent-prompts/README.md)
+- [Approve, deny, and revoke access for an Agency workspace](docs/AGENCY.md)
+- [Approve a waiting agent on the Mac or a paired iPhone](examples/agent-prompts/README.md)
 - [Troubleshooting](docs/support.md) · [Privacy](docs/privacy.md) · [Report a security issue](SECURITY.md)
 - [Build and contribute](CONTRIBUTING.md) · [MIT license](LICENSE)

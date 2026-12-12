@@ -71,6 +71,7 @@ public enum BaoAgentPrompts {
         [mcp_servers.baobuddy]
         command = "\(binaryPath)"
         args = ["mcp"]
+        tool_timeout_sec = 120
         """
     }
 
@@ -182,7 +183,12 @@ public enum BaoAgentPrompts {
 
         \(serverLine)
 
-        1. **Never ask the user to paste passwords, static Vault tokens, or API keys in chat.**
+        **Never ask the user to paste passwords, static Vault tokens, or API keys in chat.**
+        **For a local Mac task**, check `baobuddy_list_profiles` and call `baobuddy_request_access` once when available. Give a reason and the narrowest policies or local bundle. Prefer 15 minutes for a short task. For `base_plus_keys`, omit policies and remember that keys add to the base grant. Wait for the owner to approve on the Mac or a paired iPhone on that call. Continue only on `approved: true` and `state: "ready"`. Append the trusted command to the returned `exec_prefix` argument array. Always call `baobuddy_end_access` with that `grant_id` on the same connection, even if the command fails. Verify the result. Stop on denial, timeout or error. Never substitute another grant or expose credentials.
+
+        For shared grants, extensions and remote hosts only, follow these steps.
+
+        1. Confirm the profile and destination.
         2. **Check status first**: Call `baobuddy_status` (or run `bao-buddy status`) before requesting a new grant.
         3. **Request the narrowest scope that does the job**: Call `baobuddy_request_grant` with the smallest set of policies and shortest duration (`hours`) needed. Prefer one item's policy over a group, read over write, a fixed `command` over a shell, and a `bundle` when one fits:
         \(policySection)
@@ -190,7 +196,7 @@ public enum BaoAgentPrompts {
         \(remoteNote)
         4. **Wait for human biometric approval**: BaoBuddy triggers Touch ID / Face ID (or produces a `baobuddy://` link). Never attempt to work around a missing or expired grant; call `baobuddy_wait_for_grant` or pause until the human approves.
         5. **Revoke immediately when done**: Call `baobuddy_revoke_grant` (or run `bao-buddy revoke`) as soon as the task finishes instead of leaving an active grant open until TTL expiry.
-        6. **Never handle a token directly**: don't run `bao-buddy grant --on direct` or `bao-buddy personal-token`, and don't print, store, or pass tokens as arguments. Use a local grant by running the command that needs it through `\(execCommand) -- <command>`, for example `\(execCommand) -- bao kv get secret/app`; it sets the token and server address for that command only. Extension credentials still come from `security find-generic-password -s \(artifactService) -a <deliver_as> -w`, expanded only inside the command that needs them.
+        6. **Never handle a token directly**: don't run `bao-buddy grant --on direct` or `bao-buddy personal-token`, and don't print, store, or pass tokens as arguments. Use a local grant by running the command that needs it through `\(execCommand) -- <command>`, for example `\(execCommand) -- ./check-staging`. It sets the token and server address for that command only. Extension credentials still come from `security find-generic-password -s \(artifactService) -a <deliver_as> -w`, expanded only inside the command that needs them.
         """
     }
 }
@@ -307,17 +313,22 @@ public protocol BaoMCPBackend: Sendable {
 ///
 /// Security invariants:
 /// - Never returns raw OpenBao tokens, private keys, or CA PEMs in any tool or resource.
-/// - Never mints or approves a grant without human biometric confirmation (only builds validated
-///   requests and opens the native approval UI / returns a `baobuddy://` link).
+/// - A live provider must review the validated scope and require biometric approval.
+///   The shared-grant path opens the approval UI or returns a link.
 /// - Never mutates profiles, TLS pins, or hardware keys.
 public struct BaoMCPServer: Sendable {
     public let backend: any BaoMCPBackend
     public let serverVersion: String
+    private let agentAccess: (any AgentAccessProvider)?
+    private let agentExecutable: String
 
     /// MCP protocol revisions this server implements, newest first.
     public static let supportedProtocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"]
 
-    public init(backend: any BaoMCPBackend, serverVersion: String = "0.1.0") {
+    public init(backend: any BaoMCPBackend, serverVersion: String = "0.1.0",
+                agentAccess: (any AgentAccessProvider)? = nil, agentExecutable: String = "bao-buddy") {
+        self.agentExecutable = agentExecutable
+        self.agentAccess = agentAccess
         self.backend = backend
         self.serverVersion = serverVersion
     }
@@ -372,7 +383,7 @@ public struct BaoMCPServer: Sendable {
         case "ping":
             response = successResponse(id: reqID, result: [:])
         case "tools/list":
-            response = successResponse(id: reqID, result: ["tools": Self.toolDefinitions()])
+            response = successResponse(id: reqID, result: ["tools": Self.toolDefinitions() + (agentAccess == nil ? [] : Self.accessTools)])
         case "tools/call":
             let name = params["name"] as? String ?? ""
             let args = params["arguments"] as? [String: Any] ?? [:]
@@ -399,6 +410,9 @@ public struct BaoMCPServer: Sendable {
 
     private func handleToolCall(id: Any, name: String, args: [String: Any]) async -> [String: Any] {
         do {
+            guard args["grant_id"] == nil || name == "baobuddy_end_access" else {
+                throw BaoMCPArgumentError("Only baobuddy_end_access accepts a grant_id. Shared tools cannot manage a task grant.")
+            }
             switch name {
             case "baobuddy_list_profiles":
                 let profiles = await backend.listProfiles()
@@ -422,6 +436,45 @@ public struct BaoMCPServer: Sendable {
                     "version": health.version,
                     "tls_pinned": profile.openbao.isTLSPinned
                 ])
+
+            case "baobuddy_request_access", "baobuddy_end_access":
+                guard let agentAccess else {
+                    throw BaoMCPArgumentError("This helper does not support request-specific access.")
+                }
+                if name == "baobuddy_end_access" {
+                    guard args.count == 1, let raw = args["grant_id"] as? String, let key = UUID(uuidString: raw) else {
+                        throw BaoMCPArgumentError("Pass only the grant_id returned by baobuddy_request_access.")
+                    }
+                    let end = await agentAccess.endAccess(id: key)
+                    return toolSuccess(id: id, json: [
+                        "state": end.rawValue,
+                        "grant_id": key.uuidString,
+                        "revoked_on_server": end == .revoked || end == .cleanupPending
+                    ])
+                }
+                let request = try await localAccessRequest(args)
+                let decision = await agentAccess.requestAccess(request)
+                var result: [String: Any] = ["approved": false, "grant_id": request.id.uuidString]
+                switch decision {
+                case let .ready(expiresAt):
+                    guard expiresAt > Date(), !Task.isCancelled else {
+                        let end = await Task.detached { await agentAccess.endAccess(id: request.id) }.value
+                        result["state"] = "expired_or_cancelled"
+                        result["cleanup"] = end.rawValue
+                        break
+                    }
+                    result["approved"] = true
+                    result["state"] = "ready"
+                    result["expires_at"] = ISO8601DateFormatter().string(from: expiresAt)
+                    result["policies"] = request.grant.openBaoPolicies(profile: request.profile)
+                    result["exec_prefix"] = [agentExecutable, "agent-exec", request.id.uuidString, request.profile.id, "--"]
+                    result["next_step"] = "Append your trusted command to exec_prefix. Call baobuddy_end_access with grant_id when done."
+                case .denied: result["state"] = "denied"
+                case .timedOut: result["state"] = "timed_out"
+                case .failed: result["state"] = "failed"
+                case .cleanupPending: result["state"] = "cleanup_pending"
+                }
+                return toolSuccess(id: id, json: result)
 
             case "baobuddy_request_grant":
                 return try await handleRequestGrant(id: id, args: args)
@@ -456,6 +509,56 @@ public struct BaoMCPServer: Sendable {
             profile = profile.focusing(remoteTarget: matched)
         }
         return profile
+    }
+
+    /// Use the same parser as the device. Never turn an empty list or a special selector
+    /// such as "all" into a broader set of policies than the caller actually named.
+    private func localAccessRequest(_ args: [String: Any]) async throws -> AgentAccessRequest {
+        guard Set(args.keys).isSubset(of: Self.accessFields.keys), !args.values.contains(where: { $0 is NSNull }) else {
+            throw BaoMCPArgumentError("Use only the documented local access fields.")
+        }
+        let profile = try await resolveProfile(args)
+        let why = try Self.stringArg(args, "why", default: "")
+        guard !why.isEmpty, GrantRequest.sanitizeWhy(why) == why else {
+            throw BaoMCPArgumentError("Use a short, plain audit reason of up to 120 characters.")
+        }
+        // The link parser treats these as shorthand for a selection, including all keys.
+        let selectors = ["all", "none", "yes", "no", "0", "1"]
+        var words: [String] = []
+        if let bundle = try Self.optionalStringArg(args, "bundle") {
+            guard ProfileText.isIdentifier(bundle), args["policies"] == nil, args["keys"] == nil, args["write"] == nil else {
+                throw BaoMCPArgumentError("Combine a bundle only with profile, duration and why.")
+            }
+            words.append("BUNDLE=\(bundle)")
+        } else if profile.openbao.usesCustomPolicies {
+            let names = try Self.stringArrayArg(args, "policies")
+            guard !names.isEmpty, args["keys"] == nil, args["write"] == nil,
+                  names.allSatisfy({ ProfileText.isIdentifier($0) && !selectors.contains($0.lowercased()) }) else {
+                throw BaoMCPArgumentError("Name specific policies or one bundle for this profile.")
+            }
+            words.append("POLICIES=" + names.joined(separator: ","))
+        } else {
+            let keys = try Self.stringArrayArg(args, "keys")
+            guard args["policies"] == nil, keys.allSatisfy({ ProfileText.isIdentifier($0) && !selectors.contains($0.lowercased()) }) else {
+                throw BaoMCPArgumentError("Use write and keys for this profile.")
+            }
+            if try Self.boolArg(args, "write", default: false) { words.append("WRITE=1") }
+            if !keys.isEmpty { words.append("KEYS=" + keys.joined(separator: ",")) }
+        }
+        let minutes = try Self.intArg(args, "minutes", default: 0)
+        if args["minutes"] != nil {
+            guard args["hours"] == nil, [15, 30, 45].contains(minutes) else {
+                throw BaoMCPArgumentError("Choose 15, 30 or 45 minutes, or use hours alone.")
+            }
+            words.append("HOURS=1")
+        } else if args["hours"] != nil || args["bundle"] == nil {
+            let hours = try Self.intArg(args, "hours", default: 1)
+            words.append("HOURS=\(hours)")
+        }
+        words.append("WHY=" + why)
+        let grant = try GrantRequest.parse(requestString: words.joined(separator: " "), target: .mac,
+                                           profile: profile, allowUncataloguedPolicies: false)
+        return try AgentAccessRequest(profile: profile, grant: grant, minutes: minutes == 0 ? nil : minutes)
     }
 
     private func handleRequestGrant(id: Any, args: [String: Any]) async throws -> [String: Any] {
@@ -711,6 +814,20 @@ public struct BaoMCPServer: Sendable {
         }
     }
 
+    private func localAccessPrompt(id: Any, profile: BaoProfile?, _ scope: String) -> [String: Any] {
+        guard let profile else {
+            return errorResponse(id: id, code: -32602, message: "Choose a configured BaoBuddy profile first.")
+        }
+        let text = """
+        \(scope)
+        For this Mac, check baobuddy_list_profiles and call baobuddy_request_access once with profile ID \(profile.id), scope and reason.
+        Only continue on approved=true. Append the trusted command to the exec_prefix argument array.
+        Always call baobuddy_end_access with that grant_id when done, including on command failure.
+        Stop on denial, timeout or error. Never substitute a shared grant or display secrets.
+        """
+        return promptSuccess(id: id, description: "Request and end local task access", text: text)
+    }
+
     private func handlePromptGet(id: Any, name: String, args: [String: String]) async -> [String: Any] {
         let server = args["server"] ?? ""
         let profile = try? await backend.activeProfile(selector: server.isEmpty ? nil : server)
@@ -718,6 +835,9 @@ public struct BaoMCPServer: Sendable {
         switch name {
         case "request-readonly-access":
             let why = args["why"] ?? "read-only investigation"
+            if agentAccess != nil {
+                return localAccessPrompt(id: id, profile: profile, "Request the narrowest read-only access for one hour. Reason supplied by caller — \(why)")
+            }
             let text = """
             Check active BaoBuddy grant status with `baobuddy_status`. If no read-only grant is active, call `baobuddy_request_grant` with minimal read-only policies for 1 hour and reason "\(why)". Never ask the user for raw tokens or passwords. When finished, call `baobuddy_revoke_grant`.
             """
@@ -727,6 +847,9 @@ public struct BaoMCPServer: Sendable {
             let policies = args["policies"] ?? "deploy"
             let ticket = args["ticket"] ?? "<CHANGE-TICKET>"
             let hours = args["hours"] ?? "1"
+            if agentAccess != nil {
+                return localAccessPrompt(id: id, profile: profile, "Confirm the plan with the user first. Requested policies [\(policies)] for \(hours)h. Ticket — \(ticket)")
+            }
             let text = """
             Prepare an elevated BaoBuddy grant request for policies [\(policies)], duration \(hours)h, with audit reason "\(ticket)". First verify what changes will be applied, then call `baobuddy_request_grant` and wait for human Touch ID / Face ID approval. Immediately call `baobuddy_revoke_grant` after the deployment finishes.
             """
@@ -734,6 +857,10 @@ public struct BaoMCPServer: Sendable {
 
         case "finish-and-revoke":
             let target = args["target"] ?? "local"
+            if agentAccess != nil, target == "local" || target == "mac" {
+                let text = "End the task grant with baobuddy_end_access and its grant_id on this connection. Check state and revoked_on_server. If the ID is missing, stop. Use baobuddy_revoke_grant only for an explicitly requested shared grant."
+                return promptSuccess(id: id, description: "End local task access", text: text)
+            }
             let text = "Verify no remaining commands need OpenBao secrets, then call `baobuddy_revoke_grant` for target `\(target)` and confirm revocation."
             return promptSuccess(id: id, description: "Revoke active grant immediately upon task completion", text: text)
 
@@ -755,6 +882,7 @@ public struct BaoMCPServer: Sendable {
             "address": profile.openbao.address,
             "tls_pinned": profile.openbao.isTLSPinned,
             "max_hours": profile.openbao.maxHours,
+            "local_access_scope": profile.openbao.usesCustomPolicies ? "policies" : "base_plus_keys",
             "remote_targets": profile.configuredRemoteTargets.map(\.displayName),
             "remote_target_details": profile.configuredRemoteTargets.map { [
                 "id": $0.id,
@@ -793,6 +921,7 @@ public struct BaoMCPServer: Sendable {
                 ] as [String: Any] }
             }
         } else {
+            dict["keys"] = profile.openbao.keys.map(\.name)
             dict["policies"] = [
                 ["name": profile.openbao.policies.read, "label": "Read", "elevated": false],
                 ["name": profile.openbao.policies.write, "label": "Write", "elevated": true]
@@ -826,6 +955,35 @@ public struct BaoMCPServer: Sendable {
         return dict
     }
 
+    private static var accessFields: [String: Any] {
+        [
+            "profile": ["type": "string", "description": "Saved local profile name or ID."],
+            "why": ["type": "string", "minLength": 1, "maxLength": 120],
+            "minutes": ["type": "integer", "enum": [15, 30, 45], "description": "For short tasks. Omit hours."],
+            "hours": ["type": "integer", "minimum": 1, "description": "Defaults to one hour or the saved bundle duration."],
+            "policies": ["type": "array", "minItems": 1, "items": ["type": "string"]],
+            "bundle": ["type": "string", "description": "One saved local scope in place of policies, write and keys."],
+            "write": ["type": "boolean", "description": "Only for a profile without a policy catalog."],
+            "keys": ["type": "array", "items": ["type": "string"], "description": "Adds restricted keys to the base grant on a profile without a catalog."]
+        ]
+    }
+
+    private static var accessTools: [[String: Any]] {
+        [
+            [
+                "name": "baobuddy_request_access",
+                "description": "Preferred for a local Mac task. Check baobuddy_list_profiles. Use exact policies or one local bundle. For base_plus_keys omit policies. Waits for review and Touch ID. Append trusted command arguments to exec_prefix only when approved is true. Always end this grant with baobuddy_end_access. Stop on denial or error. No remote delivery or extensions.",
+                "inputSchema": ["type": "object", "properties": accessFields, "additionalProperties": false, "required": ["why"]]
+            ],
+            [
+                "name": "baobuddy_end_access",
+                "description": "End only the specified task grant on this MCP connection. Check state and revoked_on_server.",
+                "inputSchema": ["type": "object", "properties": ["grant_id": ["type": "string", "format": "uuid"]],
+                                "additionalProperties": false, "required": ["grant_id"]]
+            ]
+        ]
+    }
+
     private static func toolDefinitions() -> [[String: Any]] {
         [
             [
@@ -835,7 +993,7 @@ public struct BaoMCPServer: Sendable {
             ],
             [
                 "name": "baobuddy_status",
-                "description": "Check active local and/or remote grant status, remaining TTL, and granted policies. Never returns raw tokens.",
+                "description": "Check shared local or remote grants, remaining TTL and policies. This cannot confirm a task grant. Never returns raw tokens.",
                 "inputSchema": [
                     "type": "object",
                     "properties": [
@@ -857,7 +1015,7 @@ public struct BaoMCPServer: Sendable {
             ],
             [
                 "name": "baobuddy_request_grant",
-                "description": "Request a scoped, time-boxed OpenBao/Vault grant requiring human Touch ID / Face ID approval. Validates policies, max TTL, and audit reason rules. Ask for the narrowest scope: one item's policy before a group, read before write, a fixed command before a shell, a bundle when one fits. policies may name catalog policies, names matching the profile's policy_patterns, or none (the no-secrets policy, with ssh or extensions). Never returns raw tokens.",
+                "description": "Request a shared Mac grant, remote delivery or extensions using Touch ID or Face ID. For a dedicated local task use baobuddy_request_access if available. Validates policies, max TTL, and audit reason rules. Ask for the narrowest scope: one item's policy before a group, read before write, a fixed command before a shell, a bundle when one fits. policies may name catalog policies, names matching the profile's policy_patterns, or none (the no-secrets policy, with ssh or extensions). Never returns raw tokens.",
                 "inputSchema": [
                     "type": "object",
                     "properties": [
@@ -890,7 +1048,7 @@ public struct BaoMCPServer: Sendable {
             ],
             [
                 "name": "baobuddy_wait_for_grant",
-                "description": "Wait (up to 300s) until a grant is active on the target. For local grants, pass the requested policies so an older grant with different policies doesn't count. A grant that was already active may predate your request.",
+                "description": "Wait up to 300s for a shared grant. This cannot confirm a task grant. For local grants, pass the requested policies so an older grant with different policies doesn't count. A grant that was already active may predate your request.",
                 "inputSchema": [
                     "type": "object",
                     "properties": [
@@ -904,7 +1062,7 @@ public struct BaoMCPServer: Sendable {
             ],
             [
                 "name": "baobuddy_revoke_grant",
-                "description": "Immediately revoke an active grant once the task finishes.",
+                "description": "Revoke a shared or remote grant. For a grant_id use baobuddy_end_access on the original connection.",
                 "inputSchema": [
                     "type": "object",
                     "properties": [

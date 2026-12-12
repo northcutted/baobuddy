@@ -64,7 +64,31 @@ final class AccessibilityAuditTests: XCTestCase {
         auditDemoFlow(launch(largestText: true, arguments: ["-BaoBuddyDemo"]))
     }
 
+    func testAgencyReviewAtDefaultTextSize() {
+        auditAgencyFlow(launch(largestText: false, arguments: ["-BaoBuddyDemo"]))
+    }
+
+    func testAgencyReviewAtLargestTextSize() {
+        auditAgencyFlow(launch(largestText: true, arguments: ["-BaoBuddyDemo"]))
+    }
+
     // MARK: - Flows
+
+    private func auditAgencyFlow(_ app: XCUIApplication) {
+        let open = app.buttons["tryAgencyRequest"]
+        XCTAssertTrue(open.waitForExistence(timeout: 15), "The demo links to Requests.")
+        open.tap()
+        let write = app.buttons["agencySampleWrite"]
+        XCTAssertTrue(reveal(write, in: app), "The workspace example can be reached.")
+        audit("Requests, Agency practice", in: app)
+        write.tap()
+        let approve = app.buttons["agencySampleApprove"]
+        XCTAssertTrue(approve.waitForExistence(timeout: 5), "The offline Agency review opens.")
+        let last = app.staticTexts.matching(Self.labelContains("deny or revoke")).firstMatch
+        auditScrolling("Agency, write review", until: last, in: app)
+        XCTAssertTrue(isRevealed(approve, in: app))
+        XCTAssertTrue(isRevealed(app.buttons["agencySampleDeny"], in: app))
+    }
 
     private func auditWelcomeFlow(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["Try Demo"].waitForExistence(timeout: 15), "Welcome opens.")
@@ -161,6 +185,10 @@ final class AccessibilityAuditTests: XCTestCase {
         auditScrolling("Settings", until: help, in: app)
 
         scrollToTop(in: app)
+        let exitDemo = app.buttons["exitDemoBanner"]
+        XCTAssertTrue(reveal(exitDemo, in: app), "Settings can leave the isolated demo.")
+        exitDemo.tap()
+        XCTAssertTrue(exitDemo.waitForNonExistence(timeout: 5))
         let addServerMenu = app.buttons["addServerMenu"]
         XCTAssertTrue(reveal(addServerMenu, in: app), "Add Server can be reached.")
         addServerMenu.tap()
@@ -430,11 +458,13 @@ final class AccessibilityAuditTests: XCTestCase {
         let list = scroller(in: app)
         let high: XCUICoordinate
         let low: XCUICoordinate
-        let approve = app.buttons["approveGrant"]
+        let sampleApprove = app.buttons["agencySampleApprove"]
+        let practice = sampleApprove.exists && sampleApprove.isHittable
+        let approve = practice ? sampleApprove : app.buttons["approveGrant"]
         if approve.exists && approve.isHittable {
-            // At AX5 the fixed approve button covers the bottom quarter of the list.
-            let details = app.collectionViews["approvalDetails"]
-            let top = app.navigationBars["Approve Grant"].frame.maxY
+            // Pinned actions cover the lower part of both reviews at AX5.
+            let details = practice ? list : app.collectionViews["approvalDetails"]
+            let top = app.navigationBars[practice ? "Agency request" : "Approve Grant"].frame.maxY
             let height = approve.frame.minY - top
             let origin = details.coordinate(withNormalizedOffset: .zero)
             let x = details.frame.width * 0.15

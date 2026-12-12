@@ -49,9 +49,9 @@ struct ActivitySheetView: View {
                                 .foregroundStyle(.secondary)
                             if !entry.policies.isEmpty {
                                 let policyList = entry.policies.joined(separator: ", ")
-                                Text(entry.hours > 0
+                                Text(entry.minutes.map { "\(policyList) (\($0) min)" } ?? (entry.hours > 0
                                      ? String(localized: "\(policyList) (\(entry.hours)h)", comment: "Activity log line. %1$@ is a comma-separated list of OpenBao policy names (not translated); %2$lld is the grant's length in hours, abbreviated h.")
-                                     : policyList)
+                                     : policyList))
                                     .baoCaption2Font(monospaced: true)
                                     .foregroundStyle(.secondary)
                             }

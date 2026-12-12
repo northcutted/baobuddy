@@ -44,6 +44,7 @@ struct PendingMacApproval: Equatable {
 @MainActor
 @Observable
 final class MenuBarState {
+    let tasks = MacTaskInbox()
     private struct RefreshScope: Equatable {
         let profileID: String
         let issuerBindingKey: String
@@ -286,6 +287,10 @@ final class MenuBarState {
         let previousProfiles = profiles
         let previousActiveID = activeProfileID
         if let idx = profiles.firstIndex(where: { $0.id == newProfile.id }) {
+            if profiles[idx].openbao.issuerBindingKey != newProfile.openbao.issuerBindingKey,
+               tasks.open.contains(where: { $0.profileID == newProfile.id }) {
+                throw ProfileError.invalidField("server", "Finish open tasks and cleanup before changing the server identity.")
+            }
             profiles[idx] = newProfile
         } else {
             profiles.append(newProfile)
@@ -313,6 +318,10 @@ final class MenuBarState {
 
     func deleteProfile(id: String) {
         guard !isMutating, !areProfilesLocked, !managedProfileIDs.contains(id) else { return }
+        guard !tasks.open.contains(where: { $0.profileID == id }) else {
+            errorMessage = "Finish open tasks and cleanup before removing this server."
+            return
+        }
         let previousProfiles = profiles
         let previousActiveID = activeProfileID
         profiles.removeAll { $0.id == id }
@@ -606,17 +615,16 @@ final class MenuBarState {
         bannerMessage = nil
 
         do {
-            let targetProfile = try GrantRequest.resolveProfile(from: url, in: profiles, active: profile)
-            let focused = try GrantRequest.linkProfile(url: url, base: targetProfile)
-            let request = try GrantRequest.parse(url: url, profile: focused)
+            let (focused, request) = try GrantRequest.reviewLink(url, profiles: profiles, active: profile)
+            let checkTasks = request.agency == nil && focused.hasRemoteTarget && request.target == .t3
             let approval = PendingMacApproval(
                 profile: focused,
                 request: request,
                 runningTasks: nil,
-                isCheckingTasks: focused.hasRemoteTarget && request.target == .t3
+                isCheckingTasks: checkTasks
             )
             pendingDeepLink = approval
-            if focused.hasRemoteTarget && request.target == .t3 {
+            if checkTasks {
                 let approvalID = approval.id
                 let fetchTasks = deps.remoteRunningTasks
                 Task { [weak self] in
@@ -635,6 +643,15 @@ final class MenuBarState {
     func approvePendingDeepLink() async {
         guard !isMutating, let pending = pendingDeepLink else { return }
         pendingDeepLink = nil
+        if let agency = pending.request.agency {
+            loadProfilesFromDisk()
+            do {
+                try agency.checkSavedProfile(in: profiles)
+            } catch {
+                errorMessage = error.localizedDescription
+                return
+            }
+        }
         isMutating = true
         await executeGrantHoldingMutationLock(pending.request, profile: pending.profile)
     }
@@ -691,10 +708,15 @@ final class MenuBarState {
                 targetLabel,
                 outcome.effectiveTTLSeconds ?? (request.hours * 3600)
             )
-            bannerMessage = outcome.message
+            if let agency = request.agency {
+                bannerMessage = String(localized: "Sent to the Agency receiver for \(agency.workspace). Check status in Agency Ops.", comment: "Delivery acknowledged by receiver, not a claim that the workspace grant is active. %@ is the workspace name.")
+            } else {
+                bannerMessage = outcome.message
+            }
             why = ""
             showComposer = false
-            await refreshAll(force: true)
+            // The link may have targeted a different server than the active one.
+            if request.agency == nil { await refreshAll(force: true) }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -935,6 +957,7 @@ struct MenuBarPopoverView: View {
                     if let pending = state.pendingDeepLink {
                         incomingApprovalCard(pending: pending)
                     }
+                    MacTaskCards(inbox: state.tasks, busy: state.isMutating) { onOpenSettings(.agents) }
 
                     if let profile = state.profile {
                         statusCard(profile: profile)
@@ -1137,7 +1160,7 @@ struct MenuBarPopoverView: View {
                 brandGlyphView(unlocked: active)
                     .foregroundStyle(active ? MacBaoTheme.active : (unknownReason != nil ? MacBaoTheme.elevated : .secondary))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("This Mac")
+                    Text("Shared Mac grant")
                         .font(.subheadline.weight(.semibold))
                     if let ttlText {
                         Text("Active · \(ttlText)")
@@ -1861,7 +1884,7 @@ struct MenuBarPopoverView: View {
                     .foregroundStyle(accent)
                     .font(.subheadline)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(elevated ? "Elevated Grant Request" : "Incoming Grant Request")
+                    Text(pending.request.agency != nil ? "Agency workspace access" : (elevated ? "Elevated Grant Request" : "Incoming Grant Request"))
                         .font(.subheadline.weight(.semibold))
                     Text("\(pending.profile.displayName) → \(targetName) • \(duration)")
                         .font(.caption)
@@ -1876,9 +1899,13 @@ struct MenuBarPopoverView: View {
                 if !pending.profile.openbao.namespace.isEmpty {
                     labeledRow("Namespace", value: pending.profile.openbao.namespace, systemImage: "folder.badge.gearshape")
                 }
-                incomingScope(pending: pending)
-                if !pending.request.why.isEmpty {
-                    labeledRow("Reason", value: pending.request.why, systemImage: "text.alignleft")
+                if let agency = pending.request.agency {
+                    agencyReview(agency, pending: pending)
+                } else {
+                    incomingScope(pending: pending)
+                    if !pending.request.why.isEmpty {
+                        labeledRow("Reason", value: pending.request.why, systemImage: "text.alignleft")
+                    }
                 }
             }
 
@@ -1914,7 +1941,7 @@ struct MenuBarPopoverView: View {
             }
 
             HStack(spacing: 8) {
-                Button("Decline") {
+                Button(pending.request.agency == nil ? "Decline" : "Close") {
                     state.dismissPendingDeepLink()
                 }
                 .buttonStyle(.bordered)
@@ -1942,6 +1969,37 @@ struct MenuBarPopoverView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(accent.opacity(0.45), lineWidth: 1)
         )
+    }
+
+    private func agencyReview(_ agency: AgencyGrant, pending: PendingMacApproval) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(agency.write ? "Read and write" : "Read only", systemImage: agency.write ? "pencil" : "eye")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(agency.write ? MacBaoTheme.elevated : MacBaoTheme.brand)
+            Text(verbatim: agency.workspace)
+                .font(.body.monospaced().weight(.semibold))
+                .accessibilityIdentifier("agencyWorkspace")
+            Text("All workloads in this workspace can use this access.")
+                .font(.caption)
+            Divider()
+            Text(verbatim: agency.reason)
+                .font(.callout)
+                .accessibilityIdentifier("agencyReason")
+            Text(verbatim: agency.requestID)
+                .font(.caption.monospaced())
+                .textSelection(.enabled)
+                .accessibilityIdentifier("agencyRequestID")
+            Text("Verify the request ID and reason in Agency Ops. Closing this review leaves the request pending.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Divider()
+            Text("Receiver · \(pending.profile.t3Granter.sshDestination)")
+            Text("Issuer · \(pending.profile.openbao.normalizedBaseEndpoint)")
+            Text("Policies · \(pending.request.openBaoPolicies(profile: pending.profile).joined(separator: ", "))")
+        }
+        .font(.caption.monospaced())
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// What an incoming grant link would give, in full: the bundle it came from, every policy that

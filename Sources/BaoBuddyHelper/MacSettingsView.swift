@@ -56,6 +56,7 @@ final class MacSettingsWindowController: NSObject, NSWindowDelegate {
 enum MacSettingsTab: String, CaseIterable, Identifiable {
     case servers = "Servers"
     case keys = "Hardware Keys"
+    case agents = "Integrations"
     case activity = "Activity"
     case help = "General"
     var id: String { rawValue }
@@ -64,6 +65,7 @@ enum MacSettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .servers: "server.rack"
         case .keys: "key.fill"
+        case .agents: "person.badge.key"
         case .activity: "clock.arrow.circlepath"
         case .help: "gearshape"
         }
@@ -117,6 +119,8 @@ struct MacSettingsView: View {
                 serversTab
             case .keys:
                 keysTab
+            case .agents:
+                MacIntegrationsView(state: state)
             case .activity:
                 activityTab
             case .help:
@@ -1085,14 +1089,16 @@ struct MacSettingsView: View {
                         .foregroundStyle(.tertiary)
                 }
 
-                if !entry.policies.isEmpty || entry.hours > 0 {
+                if !entry.policies.isEmpty || entry.hours > 0 || entry.minutes != nil {
                     HStack(spacing: 6) {
                         if !entry.policies.isEmpty {
                             Text(entry.policies.joined(separator: ", "))
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
                         }
-                        if entry.hours > 0 {
+                        if let minutes = entry.minutes {
+                            Text("(\(minutes) min)")
+                        } else if entry.hours > 0 {
                             Text("(\(entry.hours)h)")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
@@ -1186,7 +1192,7 @@ struct MacSettingsView: View {
             }
 
             Section {
-                Text("Expose BaoBuddy to Claude Code, Codex, Cursor, Windsurf, or Antigravity via stdio MCP (`bao-buddy mcp`). Agents can request grants and self-revoke, but can never bypass Touch ID or read raw tokens into chat context.")
+                Text("Expose BaoBuddy to Claude Code, Codex, Cursor, Windsurf, or Antigravity via stdio MCP (`bao-buddy mcp`). Open Integrations for task approvals and iPhone pairing. MCP replies contain no token. Trusted commands receive one in their environment.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 

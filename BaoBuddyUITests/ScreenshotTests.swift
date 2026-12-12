@@ -91,12 +91,15 @@ final class ScreenshotTests: XCTestCase {
         settingsTab(in: app).tap()
         let addServerMenu = app.buttons["addServerMenu"]
         let setup = app.buttons["guidedServerSetup"]
-        XCTAssertTrue(addServerMenu.waitForExistence(timeout: 10), "Settings opens.")
+        let exitDemo = app.buttons["exitDemoBanner"]
+        XCTAssertTrue(exitDemo.waitForExistence(timeout: 10), "Settings opens.")
         scrollToTop(in: app)
         settle()
         snapshot("03_Settings")
 
-        // 06: Guided Server Setup, the first step of adding a server.
+        // 06: Leave the isolated demo to access Guided Server Setup.
+        exitDemo.tap()
+        XCTAssertTrue(exitDemo.waitForNonExistence(timeout: 5))
         XCTAssertTrue(reveal(addServerMenu, in: app), "Add Server can be reached.")
         addServerMenu.tap()
         XCTAssertTrue(setup.waitForExistence(timeout: 5), "The Add Server menu opens.")
@@ -130,12 +133,15 @@ final class ScreenshotTests: XCTestCase {
     }
 
     private func settingsTab(in app: XCUIApplication) -> XCUIElement {
+        // Floating bars use the symbol identifier. On localized iPhone bars Settings
+        // is the trailing item, after Grants and the optional Requests inbox.
+        let gear = app.buttons["gearshape"].firstMatch
+        if gear.exists, gear.isHittable { return gear }
         let tabBar = app.tabBars.firstMatch
-        if tabBar.exists, tabBar.buttons.count > 1 {
-            return tabBar.buttons.element(boundBy: 1)
+        if tabBar.exists, let settings = tabBar.buttons.allElementsBoundByIndex.last {
+            return settings
         }
-        // iPad's floating tab bar names its tabs by their symbol.
-        return app.buttons["gearshape"].firstMatch
+        return gear
     }
 
     private func scroller(in app: XCUIApplication) -> XCUIElement {

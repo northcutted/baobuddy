@@ -13,7 +13,14 @@ struct SetupWizardView: View {
     @Bindable var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
+    enum Purpose { case personal, agent, remote }
+    @State private var purpose: Purpose
     @State private var step: SetupWizardStep = .server
+
+    init(model: AppModel, purpose: Purpose = .personal) {
+        self.model = model
+        _purpose = State(initialValue: purpose)
+    }
     @State private var profileDraft: String = ""
     @State private var importError: String?
     @State private var showManualSheet: Bool = false
@@ -26,7 +33,7 @@ struct SetupWizardView: View {
     @State private var healthSucceeded: Bool = false
 
     private var needsSSHStep: Bool {
-        model.profile?.hasRemoteTarget ?? false
+        purpose == .agent || model.profile?.hasRemoteTarget == true
     }
 
     private var visibleSteps: [SetupWizardStep] {
@@ -76,7 +83,7 @@ struct SetupWizardView: View {
                 }
                 if step == .verify {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
+                        Button("Done") { handlePrimaryAction() }
                     }
                 }
             }
@@ -123,7 +130,7 @@ struct SetupWizardView: View {
         switch step {
         case .server: "Connect OpenBao or Vault"
         case .deviceKey: "Create Server-Scoped Key"
-        case .sshKey: "Authorize Remote SSH Delivery"
+        case .sshKey: purpose == .agent ? "Pair a Mac" : "Authorize Remote SSH Delivery"
         case .verify: "Check Your Connection"
         }
     }
@@ -142,7 +149,9 @@ struct SetupWizardView: View {
                 Text("Generated inside Apple's Secure Enclave and protected by \(biometryText).", comment: "Setup step subtitle. %@ is Face ID, Touch ID or the word biometrics.")
             }
         case .sshKey:
-            if let target = model.profile?.targetDisplayName {
+            if purpose == .agent {
+                Text("This key identifies your phone to the Mac. Your separate server key approves each grant.")
+            } else if let target = model.profile?.targetDisplayName {
                 Text("Your server delivers grants to \(target) over SSH.", comment: "Setup step subtitle. %@ is the remote host's name.")
             } else {
                 Text("Your server delivers grants to a remote host over SSH.")
@@ -253,6 +262,22 @@ struct SetupWizardView: View {
     @ViewBuilder
     private var serverSections: some View {
         Section {
+            Picker("First use", selection: $purpose) {
+                Text("My own access").tag(Purpose.personal)
+                Text("Agent or automation").tag(Purpose.agent)
+                Text("Remote host").tag(Purpose.remote)
+            }
+        } footer: {
+            switch purpose {
+            case .agent:
+                Text("Import the server profile first. Then register your phone and pair a Mac in Requests to let a waiting task resume.")
+            case .personal:
+                Text("Create temporary access from Grants and choose the smallest scope you need.")
+            case .remote:
+                Text("Choose a profile with a remote host and its pinned SSH host key.")
+            }
+        }
+        Section {
             Button {
                 showQRScanner = true
             } label: {
@@ -354,14 +379,18 @@ struct SetupWizardView: View {
                     )
                 }
 
+                .disabled(model.isClipboardDisabled)
+
                 ShareLink(item: model.sshPublicKey) {
                     Label("Share SSH Public Key…", systemImage: "square.and.arrow.up")
                 }
             }
         } header: {
-            Text("Remote SSH Delivery Key")
+            Text(purpose == .agent ? "Phone SSH public key" : "Remote SSH Delivery Key")
         } footer: {
-            if let profile = model.profile {
+            if purpose == .agent {
+                Text("Paste this public key in Mac Settings → Integrations → Paired iPhones. After setup, scan the new pairing code in Requests.")
+            } else if let profile = model.profile {
                 Text("Authorize this public key on \(profile.t3Granter.user)@\(profile.t3Granter.host) in its `authorized_keys`.", comment: "Footer. %1$@@%2$@ is an SSH login (user@host). Do not translate `authorized_keys` (a file name).")
             }
         }
@@ -372,6 +401,11 @@ struct SetupWizardView: View {
     @ViewBuilder
     private var verifySections: some View {
         if let profile = model.profile {
+            if purpose == .agent {
+                Section("Next step") {
+                    Label("Open Requests and choose Pair your Mac. Confirm the Mac host key before accepting.", systemImage: "qrcode.viewfinder")
+                }
+            }
             Section("Summary") {
                 LabeledContent("Server", value: profile.displayName)
                 LabeledContent("Address", value: profile.openbao.address)
@@ -468,7 +502,7 @@ struct SetupWizardView: View {
             ? "Continue"
             : "Save Server & Continue"
         case .sshKey: "Continue"
-        case .verify: "Start Using BaoBuddy"
+        case .verify: purpose == .agent ? "Open Requests" : "Start Using BaoBuddy"
         }
     }
 
@@ -477,7 +511,8 @@ struct SetupWizardView: View {
         case .deviceKey:
             return !model.devicePublicKeyPEM.isEmpty
         case .server:
-            return parsedDraftProfile != nil || model.profile != nil
+            guard let candidate = parsedDraftProfile ?? model.profile else { return false }
+            return purpose != .remote || candidate.hasRemoteTarget
         case .sshKey:
             return !model.sshPublicKey.isEmpty
         case .verify:
@@ -504,6 +539,7 @@ struct SetupWizardView: View {
         case .sshKey:
             step = .verify
         case .verify:
+            if purpose == .agent { model.selectedTab = 2 }
             dismiss()
         }
     }

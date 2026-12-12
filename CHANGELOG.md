@@ -2,7 +2,16 @@
 
 All notable changes to **BaoBuddy** are documented in this file.
 
-## [0.1.0] - Unreleased (Beta)
+## Unreleased
+
+### Agency and agent approvals
+
+- Review a [workspace request](docs/AGENCY.md) on iPhone or Mac. Check the workspace, request ID, policies, and receiver before approving. BaoBuddy checks the link against the saved site profile.
+- [Practice a workspace review](docs/DEMO.md#review-a-sample-agency-request) without a server. The iPhone ignores real approval links during the demo.
+- [Connect a Mac agent](examples/agent-prompts/README.md) and approve a waiting task on the Mac or a paired iPhone. Each task has its own grant, countdown, and revocation record.
+- Inspect interrupted tasks in **Task history**. An iPhone that approved a task can request revocation directly from the issuer even if the Mac is offline.
+
+## Earlier beta features
 
 ### Added
 - **Built-in Demo Mode (iOS)**: In-memory simulated OpenBao server and remote host (`demo.baobuddy.invalid`) that cryptographically verifies real Secure Enclave ES256 JWT signatures with Face ID so first-time users and App Review can experience the full approval, credential extension, and revocation workflow without a server.
@@ -24,4 +33,4 @@ All notable changes to **BaoBuddy** are documented in this file.
 - **Mac as a Remote Host**: The Mac app bundles the receiver (`Contents/Helpers/baobuddy-receiver`) so a Mac can receive grants approved on an iPhone over SSH. `bao-buddy receive-setup` authorizes the phone's key with a forced command and prints the values to enter on the phone; the menu bar app stores the delivered grant in the login Keychain through a per-user Unix socket, so it appears like a grant approved on the Mac.
 - **Built-in Listener for Receiving on the Mac**: `bao-buddy receive-setup --listener [--port N]` registers the phone's key with an SSH listener inside the menu bar app (default port 22622), so a Mac can receive grants without Remote Login or administrator rights. It accepts only registered public keys and one `install`, `status`, `revoke`, `tasks` or `pubkey` command per connection, runs the bundled receiver as the forced command would, and presents a host key made in the Secure Enclave (a software Ed25519 key where there is none). Keys live in `~/.config/baobuddy/listener.json`.
 - **OpenTofu / Terraform Module & Built-in Builder**: Reusable `for_each` module (`examples/opentofu/modules/baobuddy/`) plus interactive macOS builder and `bao-buddy tofu-init`.
-- **AI Agent Integration (`bao-buddy mcp`)**: Zero-dependency stdio MCP server exposing 6 least-privilege tools, 2 resources, and 4 built-in prompts (never leaks raw tokens into LLM context, never bypasses biometrics), plus portable `SKILL.md` and `AGENTS.md` templates.
+- The `bao-buddy mcp` server includes tools for task approvals and shared grants. The [agent templates](examples/agent-prompts/README.md) explain how to keep credentials out of prompts and command output.

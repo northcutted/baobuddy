@@ -99,6 +99,25 @@ final class ExecCommandTests: XCTestCase {
         XCTAssertFalse(generic.contains("VAULT_TOKEN=\"$(security"))
     }
 
+    func testAgentExecRequiresAnExactSlotAndProfile() throws {
+        let id = UUID()
+        XCTAssertNil(ExecCommand.agentArguments(["--", "report"]))
+        XCTAssertNil(ExecCommand.agentArguments([id.uuidString, "--", "report"]))
+        XCTAssertNil(ExecCommand.agentArguments(["not-an-id", "prod", "--", "report"]))
+        let input = try XCTUnwrap(ExecCommand.agentArguments([id.uuidString, "prod", "--", "report", "--", "status"]))
+        XCTAssertEqual(input.id, id)
+        XCTAssertEqual(input.command, ["report", "--", "status"])
+        var profile = BaoDemo.makeProfile()
+        let first = AgentGrantSlot.store(id, profile: profile)
+        XCTAssertNotEqual(first.service, MacKeychainGrantStore(profile: profile).service)
+        XCTAssertNotEqual(first.service, AgentGrantSlot.store(UUID(), profile: profile).service)
+        var sameIssuer = profile
+        sameIssuer.id = "different-profile"
+        XCTAssertNotEqual(first.service, AgentGrantSlot.store(id, profile: sameIssuer).service)
+        profile.openbao.address = "https://other.example:8200"
+        XCTAssertNotEqual(first.service, AgentGrantSlot.store(id, profile: profile).service)
+    }
+
     func testStartFailureExitCodes() {
         XCTAssertEqual(ExecCommand.startFailureExitCode(errno: ENOENT), 127)
         XCTAssertEqual(ExecCommand.startFailureExitCode(errno: EACCES), 126)

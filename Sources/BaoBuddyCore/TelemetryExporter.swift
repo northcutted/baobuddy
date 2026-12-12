@@ -79,6 +79,7 @@ public struct BaoOTLPExporter: Sendable {
         if !actor.isEmpty { eventAttrs.append(kvString("enduser.id", actor)) }
         if !entry.namespace.isEmpty { eventAttrs.append(kvString("baobuddy.namespace", entry.namespace)) }
         if !entry.policies.isEmpty { eventAttrs.append(kvString("baobuddy.policies", entry.policies.joined(separator: ","))) }
+        if let minutes = entry.minutes { eventAttrs.append(kvInt("baobuddy.minutes", minutes)) }
         if entry.hours > 0 { eventAttrs.append(kvInt("baobuddy.hours", entry.hours)) }
         if !entry.why.isEmpty { eventAttrs.append(kvString("baobuddy.why", entry.why)) }
 

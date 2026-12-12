@@ -136,14 +136,38 @@ set (`github_token_path`), so the App private key never leaves OpenBao. The lega
 `github_app_item` mode reads the App private key into the client. Any sign-in can then read a
 credential that never expires. Use legacy mode only if you accept that.
 
+### Agency workspace access
+
+Agency grants apply to the entire workspace identity. An agent name, reason, or request ID provides context only. Another workload in the same workspace can use the same access. Separate workloads that need different permissions or trust levels.
+
+A link can come from anyone. BaoBuddy checks the saved profile, remote destination, and policy mapping. Only Agency can check whether the request is still pending. Compare its ID with the record in Ops before approving. The issuer enforces the permissions behind the policy names. The gateway enforces which workspace can use the delivered token.
+
+Ending gateway access can succeed even if issuer revocation fails. Until the issuer confirms revocation or the token expires, a copy of that token could still work. Neither action can recall data already read. See [Review an Agency workspace request](AGENCY.md).
+
 ### AI agents and the MCP server
 
-[`bao-buddy mcp`](../examples/agent-prompts/README.md) lets an agent ask for a grant. It can't approve one: the request opens the
-approval UI (or returns a link), the human approves with a biometric check, and the MCP server
-never returns a token. Requests are validated like deep links (catalogued policies only, exact
-targets, strict argument types), and the suggested `cli_command` is shell-quoted.
+[`bao-buddy mcp`](../examples/agent-prompts/README.md) lets an agent ask for a grant. The human
+reviews the scope and approves with biometrics. MCP responses never include a bearer token.
 
-Limits:
+For `baobuddy_request_access`, the helper chooses a fresh UUID and waits for that request's
+approval on the Mac or a paired phone, issuance, verification and storage. The Keychain service includes the profile ID,
+issuer binding and UUID. `agent-exec` checks that grant with the issuer before launching the command.
+`baobuddy_end_access` accepts only IDs issued on this connection. Cancellation and disconnection
+trigger best-effort cleanup. A crash, power loss or server failure can leave a live grant until
+expiry and a stale entry in the login Keychain. Shared grant status and revoke do not cover these entries.
+
+The Mac maintains a private task journal containing request metadata, reasons and connection IDs. It keeps the newest 120 entries and any older open tasks. It stores no bearer tokens. The local socket accepts same-user clients. The agent-supplied client name and reason are untrusted. Review the actual policy names and server. The owner heartbeat limits how long a lost connection goes unnoticed while the app runs. The server lifetime still governs when a token stops working.
+
+Pairing authorizes a phone's SSH key for one Mac profile. It enables the built-in listener on all interfaces. The QR code identifies the SSH host and key, server binding and phone public key fingerprint. Verify the fingerprints on both devices. The phone accepts a new code for ten minutes. The authorization on the Mac persists until removed. Creating a pairing for an existing shared key retains that key's shared capability.
+
+A paired key may list task reasons and policies, deny requests, end access or deliver a grant for a pending task. A new task-only key cannot use shared receiver commands. The phone verifies the Mac host key and saves a separate revocation accessor before delivery. The Mac checks the grant against its own issuer, including effective policies, remaining time, nonrenewable orphan status and task metadata. The metadata correlates delivery and is supplied by the issuer's client. Server roles and policies must independently enforce privileges. Other tasks never satisfy the waiting call.
+
+The UUID selects a grant. It does not authenticate the caller. The child receives a reusable bearer
+token and can expose it through logs, output or subprocesses. A process under the same account
+with the ID and profile can use the grant. The command is chosen after approval. Use a separate
+execution identity or sandbox for jobs that must distrust each other.
+
+Shared grants use the existing approval UI or a deep link. The following limits also apply.
 
 - An agent with shell access can run `bao-buddy grant --on direct` or `bao-buddy personal-token`.
   Both print a token to the caller. The biometric prompt says so ("Print token to the program
