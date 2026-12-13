@@ -127,6 +127,10 @@ struct DashboardView: View {
                     BaoDemoBanner {
                         model.exitDemoMode()
                     }
+                    Button { model.selectedTab = 2 } label: {
+                        Label("Try an Agency request", systemImage: "building.2")
+                    }
+                    .accessibilityIdentifier("tryAgencyRequest")
                 }
             }
 

@@ -3,6 +3,7 @@ import ActivityKit
 #endif
 import BaoBuddyCore
 import BaoBuddySSH
+import CryptoKit
 import Foundation
 import Observation
 #if canImport(UIKit)
@@ -50,6 +51,7 @@ struct PendingApproval: Equatable {
 final class AppModel {
     private static let deviceNameDefaultsKey = "com.northcutt.baogrant.deviceName"
 
+    let taskInbox = PhoneTaskInbox()
     var profiles: [BaoProfile] = []
     var activeProfileID: String?
     var managedProfiles: [BaoProfile] = []
@@ -152,6 +154,16 @@ final class AppModel {
     private let sshKeyStore = SSHKeyStore()
     private let accessorStore: GrantAccessorStore
     private let activityStore: GrantActivityStore
+    // Keep real profiles and any active direct grant out of the demo UI.
+    private struct SavedSession {
+        let profiles: [BaoProfile]
+        let active: String?
+        let direct: DirectTokenGrant?
+    }
+
+    private var beforeDemo: SavedSession?
+    private var isRevoking = false
+    private static let demoIsolationMessage = String(localized: "Exit practice or Demo Mode before opening a link or changing servers.", comment: "Real operations are unavailable in the local demo.")
     private var demoOpenBaoTransport: DemoOpenBaoTransport?
     private var demoGranterTransport: DemoGranterTransport?
     private var demoFallbackSigner: EphemeralP256Signer?
@@ -193,6 +205,12 @@ final class AppModel {
             profiles = []
             activeProfileID = nil
             selectedTab = 0
+            #if DEBUG
+            if launchArguments.contains("-BaoBuddyAgencyReview") {
+                showOfflineAgencyReview(write: launchArguments.contains("-BaoBuddyAgencyWrite"),
+                                        site: launchArguments.contains("-BaoBuddyAgencySite"))
+            }
+            #endif
         } else {
             loadSavedState()
             if launchArguments.contains("-BaoBuddyDemo") {
@@ -205,12 +223,38 @@ final class AppModel {
         }
     }
 
+    #if DEBUG
+    /// Fixed, isolated UI fixtures. No credentials, network, or saved profile changes.
+    private func showOfflineAgencyReview(write: Bool, site: Bool) {
+        guard persistenceDisabled else { return }
+        let fixture = BaoProfile(
+            id: "offline-agency", version: 1, name: site ? "Agency-staging" : "Agency",
+            openbao: .init(
+                address: "https://bao.example", caPEM: "",
+                jwtAuth: .init(mount: "jwt-ops", role: "approver", issuer: "test", audience: "test", subject: "operator"),
+                tokenRoles: .init(mac: "local", t3: "remote"),
+                policies: .init(read: site ? "stage-read" : "lab-read", write: site ? "stage-write" : "lab-write"),
+                maxHours: 12, keys: [], ssh: .init(role: "", hosts: []), githubAppItem: ""
+            ),
+            t3Granter: .init(name: "Ops", host: "ops.example", hostKey: "ssh-ed25519 fixture")
+        )
+        profiles = [fixture]
+        let scope = write ? "HOURS%3D2%20WRITE%3D1" : "HOURS%3D1"
+        let policies = site ? "&v=2&read=stage-read" + (write ? "&write=stage-write" : "") : ""
+        if let url = URL(string: "baobuddy://grant?profile=\(fixture.name)&target=remote\(policies)&r=\(scope)%20WHY%3Dlab-ops%3A%20agency%20gr-0123456789abcdef01234567%3A%20Check%20health") {
+            handleIncomingURL(url)
+        }
+    }
+    #endif
+
     private func applyDemoScreenArgument(_ arguments: [String]) {
         guard let idx = arguments.firstIndex(of: "-BaoBuddyDemoScreen"),
               idx + 1 < arguments.count else {
             return
         }
         switch arguments[idx + 1] {
+        case "Requests":
+            selectedTab = 2
         case "02_Approve":
             if let demoProfile = profile {
                 // A standard grant: the default read-only policy plus the demo database credentials.
@@ -235,6 +279,11 @@ final class AppModel {
     /// simulator (or under `-BaoBuddyDemo` UI tests) it falls back to an ephemeral P-256 key.
     func enterDemoMode(useSoftwareSigner: Bool = false) {
         errorMessage = nil
+        guard !isDemoMode else { return }
+        guard pending == nil, pendingImportedProfile == nil, !isApproving, !isRevoking, taskInbox.busy == nil else {
+            errorMessage = String(localized: "Finish your current request before trying the demo.", comment: "A real request is already being reviewed.")
+            return
+        }
         // With profiles locked by MDM, only managed servers may appear, including fake ones.
         guard !areProfilesLocked else {
             errorMessage = String(localized: "Demo mode is unavailable because your organization manages this app's servers.", comment: "Error. The organization manages server settings through MDM (device management).")
@@ -250,7 +299,6 @@ final class AppModel {
             pubPEM = realPEM
             demoFallbackSigner = nil
             demoSoftwareKeyFingerprint = ""
-            refreshKeyDisplay()
         } else {
             let fallback = EphemeralP256Signer(deviceName: demoDeviceName)
             guard let pem = try? fallback.publicKeyPEM() else {
@@ -269,9 +317,15 @@ final class AppModel {
             demoGranterTransport = granter
             isDemoMode = true
 
-            profiles.removeAll { $0.isDemoProfile }
-            profiles.insert(demoProfile, at: 0)
+            beforeDemo = SavedSession(profiles: profiles, active: activeProfileID, direct: directGrant)
+            profiles = [demoProfile]
             activeProfileID = demoProfile.id
+            directGrant = nil
+            taskInbox.configure(self)
+            devicePublicKeyPEM = demoFallbackSigner == nil ? pubPEM : ""
+            deviceFingerprint = demoFallbackSigner == nil ? (try? BaoServerAdmin.validateP256PEM(pubPEM).fingerprint) ?? "" : ""
+            sshPublicKey = ""
+            sshKeyIsHardwareBacked = false
             demoActivity = BaoDemo.sampleActivity(profile: demoProfile)
             targetStatus = nil
             bannerMessage = nil
@@ -283,33 +337,31 @@ final class AppModel {
 
     /// Exits Demo Mode and deletes every in-memory demo profile, grant, and transport.
     func exitDemoMode() {
+        guard isDemoMode, !isApproving, !isRevoking, let previous = beforeDemo else { return }
         isDemoMode = false
+        beforeDemo = nil
         demoDeviceName = Self.defaultDeviceName
         demoOpenBaoTransport = nil
         demoGranterTransport = nil
         demoFallbackSigner = nil
         demoSoftwareKeyFingerprint = ""
         demoActivity = []
-        profiles.removeAll { $0.isDemoProfile }
-        if activeProfileID == BaoDemo.profileID {
-            activeProfileID = profiles.first?.id
-        }
-        if directGrant?.profile.isDemoProfile == true {
-            directGrant = nil
-        }
+        profiles = previous.profiles
+        activeProfileID = previous.active
+        directGrant = previous.direct
+        if !persistenceDisabled { refreshKeyDisplay() }
+        taskInbox.configure(self)
+        errorMessage = nil
         if pending?.profile.isDemoProfile == true {
             pending = nil
             runningTasks = nil
         }
         targetStatus = nil
-        if !persistenceDisabled {
-            try? accessorStore.remove(profileID: BaoDemo.profileID)
-        }
-        Task { await endLiveActivities() }
+        Task { await endLiveActivities(deliveryID: "demo") }
         bannerMessage = String(localized: "Exited Demo mode.", comment: "Banner.")
     }
 
-    private func signer(for target: BaoProfile) -> any BiometricSigner {
+    func signer(for target: BaoProfile) -> any BiometricSigner {
         if isDemoMode, target.isDemoProfile, let fallback = demoFallbackSigner {
             return fallback
         }
@@ -319,6 +371,9 @@ final class AppModel {
     private func makeOpenBaoClient(for target: BaoProfile) throws -> OpenBaoClient {
         if isDemoMode, target.isDemoProfile, let transport = demoOpenBaoTransport {
             return try OpenBaoClient.forDemo(profile: target, transport: transport)
+        }
+        guard !isDemoMode, !target.isDemoProfile else {
+            throw OpenBaoError.invalidBaseURL(Self.demoIsolationMessage)
         }
         return try OpenBaoClient(profile: target)
     }
@@ -341,6 +396,7 @@ final class AppModel {
     }
 
     func loadSavedState() {
+        guard !isDemoMode else { return }
         let managed = ManagedAppConfig.load()
         isClipboardDisabled = managed.disableClipboard
         areProfilesLocked = managed.lockProfiles
@@ -368,7 +424,7 @@ final class AppModel {
     /// Switching profiles never drops a live direct token: it stays visible (labeled with its
     /// server) until it's revoked or the app quits.
     func selectProfile(id: String) {
-        guard profiles.contains(where: { $0.id == id }) else { return }
+        guard !isDemoMode, profiles.contains(where: { $0.id == id }) else { return }
         activeProfileID = id
         targetStatus = nil
         errorMessage = nil
@@ -429,6 +485,7 @@ final class AppModel {
 
     /// Creates the Secure Enclave SSH key. A legacy software key, if any, is replaced.
     func ensureSSHKey(overwrite: Bool = false) {
+        guard !isDemoMode else { return }
         errorMessage = nil
         guard !persistenceDisabled else {
             errorMessage = Self.persistenceDisabledMessage
@@ -446,7 +503,7 @@ final class AppModel {
         }
     }
 
-    private var organizationPolicy: ManagedAppConfig {
+    var organizationPolicy: ManagedAppConfig {
         ManagedAppConfig(
             profiles: managedProfiles,
             disableClipboard: isClipboardDisabled,
@@ -458,7 +515,8 @@ final class AppModel {
     }
 
     private func importPlan(for incoming: BaoProfile) throws -> ProfileImportPlan {
-        try ProfileImportPlan.make(
+        guard !isDemoMode else { throw ProfileError.invalidField("server", Self.demoIsolationMessage) }
+        return try ProfileImportPlan.make(
             importing: incoming,
             existing: profiles,
             managedIDs: managedProfileIDs,
@@ -517,6 +575,7 @@ final class AppModel {
     }
 
     func upsertProfile(_ newProfile: BaoProfile) throws {
+        guard !isDemoMode else { throw ProfileError.invalidField("server", Self.demoIsolationMessage) }
         errorMessage = nil
         guard !newProfile.isDemoProfile else {
             throw ProfileError.invalidField("id", String(localized: "demo profile cannot be saved", comment: "Error detail after: Invalid profile field id:"))
@@ -533,6 +592,9 @@ final class AppModel {
         }
         try savedProfile.validate(requireHostKey: true, requireTLSPinning: enforceTLSPinning)
         if let index = profiles.firstIndex(where: { $0.id == savedProfile.id }) {
+            if profiles[index].openbao.issuerBindingKey != savedProfile.openbao.issuerBindingKey {
+                try taskInbox.checkRemoval(of: profiles[index], isolated: persistenceDisabled)
+            }
             profiles[index] = savedProfile
         } else {
             profiles.append(savedProfile)
@@ -546,7 +608,11 @@ final class AppModel {
     }
 
     func deleteProfile(id: String) {
-        guard !managedProfileIDs.contains(id) else { return }
+        guard !isDemoMode, !managedProfileIDs.contains(id), let existing = profiles.first(where: { $0.id == id }) else { return }
+        do { try taskInbox.checkRemoval(of: existing, isolated: persistenceDisabled) } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
         profiles.removeAll { $0.id == id }
         if activeProfileID == id {
             activeProfileID = profiles.first?.id
@@ -569,7 +635,12 @@ final class AppModel {
     /// - Links are ignored while an approval is in progress, so the request being signed can't
     ///   change under the user.
     func handleIncomingURL(_ url: URL) {
-        guard !isApproving else {
+        guard !isDemoMode, !taskInbox.demo else {
+            errorMessage = Self.demoIsolationMessage
+            selectedTab = 0
+            return
+        }
+        guard !isApproving, pending == nil else {
             errorMessage = String(localized: "Finish the approval in progress before opening another grant link.", comment: "Error.")
             return
         }
@@ -593,9 +664,7 @@ final class AppModel {
         }
 
         do {
-            let target = try GrantRequest.resolveProfile(from: url, in: profiles, active: profile)
-            let focused = try GrantRequest.linkProfile(url: url, base: target)
-            let request = try GrantRequest.parse(url: url, profile: focused)
+            let (focused, request) = try GrantRequest.reviewLink(url, profiles: profiles, active: profile)
             presentApproval(for: request, profile: focused)
         } catch {
             errorMessage = error.localizedDescription
@@ -606,12 +675,12 @@ final class AppModel {
     }
 
     func presentApproval(for request: GrantRequest, profile requested: BaoProfile? = nil) {
-        guard !isApproving, let target = requested ?? profile else { return }
+        guard !isApproving, let target = requested ?? profile, isDemoMode == target.isDemoProfile else { return }
         errorMessage = nil
         let approval = PendingApproval(profileID: target.id, profile: target, request: request)
         pending = approval
         runningTasks = nil
-        guard let target = pendingProfile, target.hasRemoteTarget, request.target == .t3 else { return }
+        guard request.agency == nil, let target = pendingProfile, target.hasRemoteTarget, request.target == .t3 else { return }
         let approvalID = approval.id
         Task {
             await loadRunningTasks(for: target, approvalID: approvalID)
@@ -640,13 +709,23 @@ final class AppModel {
     }
 
     func approvePendingGrant() async {
-        guard !isApproving, let approval = pending, let profile = pendingProfile else { return }
+        guard !isApproving, let approval = pending else { return }
         let request = approval.request
         errorMessage = nil
         isApproving = true
         defer { isApproving = false }
 
         do {
+            if let agency = request.agency {
+                try agency.checkSavedProfile(in: profiles)
+                guard !persistenceDisabled else {
+                    errorMessage = Self.persistenceDisabledMessage
+                    return
+                }
+                let current = ManagedAppConfig.load().effectiveProfiles(local: profileStore.load().profiles)
+                try agency.checkSavedProfile(in: current)
+            }
+            guard let profile = pendingProfile else { return }
             let openbao = try makeOpenBaoClient(for: profile)
             let activeSigner = signer(for: profile)
             if profile.hasRemoteTarget && request.target == .t3 {
@@ -685,12 +764,17 @@ final class AppModel {
                     elevated: request.isElevated(profile: profile),
                     via: profile.isDemoProfile ? "demo" : "app"
                 ), for: profile)
-                bannerMessage = Self.humanizeGrantBanner(outcome.message)
+                if let agency = request.agency {
+                    bannerMessage = String(localized: "Sent to the Agency receiver for \(agency.workspace). Check status in Agency Ops.", comment: "Delivery acknowledged by receiver, not a claim that the workspace grant is active. %@ is the workspace name.")
+                } else {
+                    bannerMessage = Self.humanizeGrantBanner(outcome.message)
+                }
                 pending = nil
                 runningTasks = nil
                 BaoHaptics.notify(.success)
-                await startLiveActivity(profile: profile, request: request)
-                await refreshVMStatus()
+                await startLiveActivity(profile: profile, request: request, expiresAt: outcome.expiresAt)
+                // Agency tracks delivery in Ops. The active server can be unrelated.
+                if request.agency == nil { await refreshVMStatus() }
             } else {
                 let orchestrator = GrantOrchestrator(
                     profile: profile,
@@ -724,7 +808,7 @@ final class AppModel {
                 pending = nil
                 runningTasks = nil
                 BaoHaptics.notify(.success)
-                await startLiveActivity(profile: profile, request: request)
+                await startLiveActivity(profile: profile, request: request, expiresAt: outcome.expiresAt)
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -733,7 +817,7 @@ final class AppModel {
     }
 
     /// Demo grants go to the in-memory demo log; real ones to the on-disk log (unless isolated).
-    private func recordActivity(_ entry: GrantActivityEntry, for profile: BaoProfile) {
+    func recordActivity(_ entry: GrantActivityEntry, for profile: BaoProfile) {
         if profile.isDemoProfile {
             demoActivity.insert(entry, at: 0)
         } else if !persistenceDisabled {
@@ -744,7 +828,9 @@ final class AppModel {
     /// Revokes the direct token on the server that minted it. The token stays in memory if the
     /// server doesn't confirm, so the user can retry.
     func revokeDirectToken() async {
-        guard let grant = directGrant else { return }
+        guard let grant = directGrant, !isRevoking else { return }
+        isRevoking = true
+        defer { isRevoking = false }
         errorMessage = nil
         do {
             let openbao = try makeOpenBaoClient(for: grant.profile)
@@ -752,7 +838,7 @@ final class AppModel {
             directGrant = nil
             bannerMessage = String(localized: "Revoked token.", comment: "Banner.")
             BaoHaptics.notify(.success)
-            await endLiveActivities()
+            await endLiveActivities(deliveryID: deliveryID(grant.profile, remote: false))
         } catch {
             errorMessage = error.localizedDescription
             BaoHaptics.notify(.error)
@@ -772,6 +858,7 @@ final class AppModel {
         defer { isLoadingStatus = false }
         do {
             let raw = try await granter.status()
+            guard self.profile == profile, !Task.isCancelled else { return }
             var parsed = TargetStatusSummary.parse(raw)
             // The simulated host answers in the real (English) wire format; Demo Mode knows the
             // grant's expiry, so it shows the time left in the user's language.
@@ -780,9 +867,10 @@ final class AppModel {
             }
             targetStatus = parsed
             if !parsed.hasActiveGrant {
-                await endLiveActivities()
+                await endLiveActivities(deliveryID: deliveryID(profile, remote: true))
             }
         } catch {
+            guard self.profile == profile, !Task.isCancelled else { return }
             targetStatus = .unavailable(error.localizedDescription)
         }
     }
@@ -791,7 +879,9 @@ final class AppModel {
     /// compromised or unreachable host can't keep it by claiming it was revoked. The host is
     /// then asked to delete its copies; that part depends on the host.
     func revokeVMGrant() async {
-        guard let profile, profile.hasRemoteTarget else { return }
+        guard let profile, profile.hasRemoteTarget, !isRevoking else { return }
+        isRevoking = true
+        defer { isRevoking = false }
         errorMessage = nil
         var revokedOnServer = false
         let recorded: [GrantAccessorStore.Entry]
@@ -829,7 +919,7 @@ final class AppModel {
         guard let granter = makeGranterClient(for: profile) else {
             if revokedOnServer {
                 bannerMessage = String(localized: "Revoked the grant through OpenBao. Couldn't reach \(profile.targetDisplayName) to delete its copies.", comment: "Banner. %@ is the remote host's name.")
-                await endLiveActivities()
+                await endLiveActivities(deliveryID: deliveryID(profile, remote: true))
             } else {
                 errorMessage = String(localized: "Create an SSH key in Settings and authorize it on \(profile.targetDisplayName) first.", comment: "Error. %@ is the remote host's name.")
             }
@@ -848,12 +938,12 @@ final class AppModel {
                 ? String(localized: "Revoked the grant through OpenBao. \(message)", comment: "Banner. %@ is the remote host's own message (not translated).")
                 : String(localized: "\(message) (Only \(profile.targetDisplayName) confirmed this; no accessor was recorded for this grant.)", comment: "Banner. %1$@ is the remote host's own message; %2$@ is the remote host's name. An accessor is the OpenBao ID of a token.")
             BaoHaptics.notify(.success)
-            await endLiveActivities()
+            await endLiveActivities(deliveryID: deliveryID(profile, remote: true))
             await refreshVMStatus()
         } catch {
             if revokedOnServer {
                 bannerMessage = String(localized: "Revoked the grant through OpenBao, but \(profile.targetDisplayName) didn't confirm deleting its copies.", comment: "Banner. %@ is the remote host's name.")
-                await endLiveActivities()
+                await endLiveActivities(deliveryID: deliveryID(profile, remote: true))
             } else {
                 errorMessage = error.localizedDescription
                 BaoHaptics.notify(.error)
@@ -923,38 +1013,47 @@ final class AppModel {
         """
     }
 
-    private func startLiveActivity(profile: BaoProfile, request: GrantRequest) async {
+    private func deliveryID(_ profile: BaoProfile, remote: Bool) -> String {
+        if profile.isDemoProfile { return "demo" }
+        if !remote { return "direct" }
+        return SHA256.hash(data: Data(GrantAccessorStore.scopeKey(for: profile).utf8))
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    func startLiveActivity(profile: BaoProfile, request: GrantRequest, expiresAt: Date?) async {
         #if os(iOS) && canImport(ActivityKit)
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        await endLiveActivities()
-        let expiresAt = Date().addingTimeInterval(TimeInterval(request.hours * 3600))
+        guard ActivityAuthorizationInfo().areActivitiesEnabled, let expiresAt, expiresAt > Date() else { return }
+        let remote = profile.hasRemoteTarget && request.target == .t3
+        let key = request.agentID?.uuidString ?? deliveryID(profile, remote: remote)
+        await endLiveActivities(deliveryID: key)
+        let activityReason = request.agentID.map { "Task \($0.uuidString.prefix(8))" }
+            ?? request.agency.map { "Agency request \($0.requestID.prefix(11))" }
+            ?? request.why
         let attributes = GrantActivityAttributes(
             serverName: profile.displayName,
-            targetName: profile.hasRemoteTarget && request.target == .t3
-                ? profile.targetDisplayName
-                : String(localized: "Direct Token", comment: "Where a grant goes when it has no remote host: a token shown in this app."),
-            reason: request.why
+            targetName: remote ? profile.targetDisplayName : String(localized: "Direct Token"),
+            reason: activityReason,
+            taskID: request.agentID, deliveryID: key
         )
         let state = GrantActivityAttributes.ContentState(
             scopeSummary: request.scopeDescription(profile: profile),
-            expiresAt: expiresAt,
-            isElevated: request.isElevated(profile: profile)
+            expiresAt: expiresAt, isElevated: request.isElevated(profile: profile)
         )
         let content = ActivityContent(state: state, staleDate: expiresAt)
         _ = try? Activity<GrantActivityAttributes>.request(attributes: attributes, content: content, pushType: nil)
         #endif
     }
 
-    private func endLiveActivities() async {
+    func endLiveActivities(deliveryID: String) async {
         #if os(iOS) && canImport(ActivityKit)
-        for activity in Activity<GrantActivityAttributes>.activities {
+        for activity in Activity<GrantActivityAttributes>.activities where activity.attributes.deliveryID == deliveryID {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
         #endif
     }
 
     private func saveLocalProfiles() throws {
-        guard !persistenceDisabled else { return }
+        guard !isDemoMode, !persistenceDisabled else { return }
         let localOnly = profiles.filter { !managedProfileIDs.contains($0.id) && !$0.isDemoProfile }
         let savedActive = localOnly.contains(where: { $0.id == activeProfileID }) ? activeProfileID : localOnly.first?.id
         try profileStore.save(ProfileCollection(activeProfileID: savedActive, profiles: localOnly))
@@ -968,7 +1067,7 @@ final class AppModel {
         if isDemoMode, target.isDemoProfile, let demoGranterTransport {
             return demoGranterTransport
         }
-        guard target.hasRemoteTarget, let identity = try? sshKeyStore.loadIdentity() else {
+        guard !isDemoMode, !target.isDemoProfile, !persistenceDisabled, target.hasRemoteTarget, let identity = try? sshKeyStore.loadIdentity() else {
             return nil
         }
         return NIOSSHGranterClient(config: target.t3Granter, identity: identity)

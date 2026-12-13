@@ -44,7 +44,7 @@ final class IPadLayoutUITests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsTabIPadLayoutTitlesDeviceClaimAndLandscapeMarginScroll() throws {
+    func testSettingsTabIPadLayoutTitlesAndDeviceClaim() throws {
         try requireIPad()
 
         let app = XCUIApplication()
@@ -84,8 +84,6 @@ final class IPadLayoutUITests: XCTestCase {
         let deviceClaimField = app.textFields.matching(NSPredicate(format: "value == %@", "ipad")).firstMatch
         XCTAssertTrue(deviceClaimField.waitForExistence(timeout: 5), "Device Claim should default to ipad on iPad in demo mode")
 
-        // Rotate to landscape so Settings deterministically overflows vertically on all iPad sizes
-        // (including 13-inch iPad where portrait height fits Settings without scrolling) and margins widen.
         rotateToLandscapeAndSettle(row: demoServerCell, in: app)
 
         let landscapeWindow = app.windows.firstMatch
@@ -105,15 +103,32 @@ final class IPadLayoutUITests: XCTestCase {
             "Settings list should remain full width in landscape"
         )
 
+        XCTAssertFalse(app.buttons["addServerMenu"].exists, "Demo Mode must keep real server setup unavailable")
+    }
+
+    @MainActor
+    func testSettingsLandscapeMarginScrollWithLargeText() throws {
+        try requireIPad()
+
+        // Demo Mode omits the Add Server and SSH rows. At the standard text size the
+        // entire list fits on a 13-inch iPad, so exercise scrolling with larger text.
+        let app = XCUIApplication()
+        app.launchArguments = ["-BaoBuddyDemo", "-BaoBuddyDemoScreen", "03_Settings",
+                               "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityLarge.rawValue]
+        app.launch()
+        defer { restorePortrait(in: app) }
+
+        let demoServerCell = cell(containingText: "Demo OpenBao", in: app)
+        XCTAssertTrue(demoServerCell.waitForExistence(timeout: 10))
+        rotateToLandscapeAndSettle(row: demoServerCell, in: app)
+        let window = app.windows.firstMatch
+        assertCenteredReadableColumn(element: demoServerCell, in: window, context: "Settings landscape with large text")
         assertMarginScrollMoved(
             row: demoServerCell,
             fallbackLowerElement: app.buttons["Help & About"],
             in: app,
-            window: landscapeWindow,
-            context: "Settings-landscape",
-            // Settings is shorter now (one Add Server row, no Recent Activity row), so on a 13-inch iPad in
-            // landscape it overflows by only about 16 pt; the list still has to move.
-            minimumMovement: 8
+            window: window,
+            context: "Settings-landscape"
         )
     }
 

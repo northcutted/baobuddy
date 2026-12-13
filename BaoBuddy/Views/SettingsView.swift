@@ -34,7 +34,7 @@ struct SettingsView: View {
                 serversSection
                 hardwareIdentitySection
                 // The SSH key matters only once a server delivers to a remote host.
-                if !model.sshPublicKey.isEmpty || model.profiles.contains(where: \.hasRemoteTarget) {
+                if !model.isDemoMode && (!model.sshPublicKey.isEmpty || model.profiles.contains(where: \.hasRemoteTarget)) {
                     sshDeliverySection
                 }
                 helpSection
@@ -153,7 +153,7 @@ struct SettingsView: View {
                 }
             }
 
-            if !model.areProfilesLocked {
+            if !model.areProfilesLocked && !model.isDemoMode {
                 // Every way to add a server, behind one row.
                 Menu {
                     Button {
@@ -189,7 +189,9 @@ struct SettingsView: View {
         } header: {
             Text("OpenBao / Vault Servers")
         } footer: {
-            if model.areProfilesLocked {
+            if model.isDemoMode {
+                Text("Exit Demo Mode to manage saved servers.")
+            } else if model.areProfilesLocked {
                 Text("Server profiles are managed by your organization via MDM.")
             } else {
                 Text("Swipe left on a server to remove it, or tap info to edit its policies and target.")

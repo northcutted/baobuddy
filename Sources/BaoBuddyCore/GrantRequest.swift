@@ -104,6 +104,13 @@ public enum GrantRequestError: Error, LocalizedError, Equatable {
 public struct GrantRequest: Equatable, Sendable {
     public var target: GrantTarget
     public var hours: Int
+    /// Only the strict workspace link parser may set this binding.
+    public internal(set) var agency: AgencyGrant?
+    /// Only set by the validated task path. Link and shared grants retain whole hours.
+    public internal(set) var agentID: UUID?
+    public internal(set) var agentMinutes: Int?
+    public var ttlSeconds: Int { agentMinutes.map { $0 * 60 } ?? hours * 3600 }
+    public var durationText: String { agentMinutes.map { "\($0) min" } ?? GrantDurationText.hours(hours) }
     public var write: Bool
     public var keys: [String]
     public var sshHosts: [String]
@@ -402,6 +409,7 @@ public struct GrantRequest: Equatable, Sendable {
         guard url.host?.lowercased() == "grant" else {
             throw GrantRequestError.invalidURL(url.absoluteString)
         }
+        if let grant = try AgencyGrant.parseLink(url, profile: profile) { return grant }
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let raw = components?.queryItems?.first(where: { $0.name == "r" })?.value ?? ""
         let target: GrantTarget
@@ -718,6 +726,11 @@ public struct GrantRequest: Equatable, Sendable {
     }
 
     public func validate(against profile: BaoProfile) throws {
+        if let agency {
+            try agency.validate(self, profile: profile)
+        } else if AgencyGrant.containsMarker(why) {
+            throw AgencyGrantError.invalidLink
+        }
         try validateScope(against: profile)
         try validateAudit(against: profile)
     }
@@ -727,6 +740,11 @@ public struct GrantRequest: Equatable, Sendable {
     func validateScope(against profile: BaoProfile) throws {
         guard hours >= 1, hours <= profile.openbao.maxHours else {
             throw GrantRequestError.invalidHours(profile.openbao.maxHours)
+        }
+        if let minutes = agentMinutes {
+            guard agentID != nil, hours == 1, [15, 30, 45].contains(minutes) else {
+                throw GrantRequestError.invalidHours(profile.openbao.maxHours)
+            }
         }
         let allowedKeys = Set(profile.openbao.keys.map(\.name))
         for key in keys where !allowedKeys.contains(key) {
@@ -878,6 +896,12 @@ public struct GrantRequest: Equatable, Sendable {
     /// Includes resolved SSH signing role and exact principals when SSH access is requested.
     public func auditScope(profile: BaoProfile) -> String {
         var text = canonicalText
+        if let agentID {
+            text = "TASK=\(agentID.uuidString) " + text
+            if let agentMinutes, let range = text.range(of: " HOURS=1 ") {
+                text.replaceSubrange(range, with: " MINUTES=\(agentMinutes) ")
+            }
+        }
         if !sshHosts.isEmpty {
             let principals = sshPrincipals(profile: profile)
             var extra: [String] = []
@@ -897,7 +921,7 @@ public struct GrantRequest: Equatable, Sendable {
     /// Plain-English summary shown in the biometric prompt and approval UI.
     /// Always names the destination server (and namespace when configured) so two servers remain distinct.
     public func summary(profile: BaoProfile) -> String {
-        let duration = GrantDurationText.hours(hours)
+        let duration = durationText
         var text = String(
             localized: "\(targetLabel(profile: profile)) on \(profile.promptServerDescription) (\(duration)): \(scopeDescription(profile: profile))",
             table: "BaoBuddyCore",
@@ -913,8 +937,10 @@ public struct GrantRequest: Equatable, Sendable {
     public func targetLabel(profile: BaoProfile) -> String {
         switch target {
         case .t3:
+            if let agency { return "Agency workspace \(agency.workspace) via \(profile.targetDisplayName)" }
             return String(localized: "Grant to \(profile.targetDisplayName)", table: "BaoBuddyCore", comment: "Where a grant goes, in the Face ID / Touch ID prompt. %@ is the remote host's name.")
         case .mac:
+            if agentID != nil { return "Agent access on this Mac" }
             return String(localized: "Token for this device", table: "BaoBuddyCore", comment: "Where a grant goes, in the Face ID / Touch ID prompt: a token shown on this device.")
         }
     }

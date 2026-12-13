@@ -56,6 +56,50 @@ enum ExecCommand {
         code == ENOENT ? 127 : 126
     }
 
+    struct AgentInvocation: Equatable {
+        let id: UUID
+        let profile: String
+        let command: [String]
+    }
+
+    /// A separate subcommand makes an older CLI fail rather than ignore a new flag and use
+    /// the interactive Mac grant. Resolve the exact profile, then verify the token before exec.
+    static func agentArguments(_ args: [String]) -> AgentInvocation? {
+        guard let input = split(args), input.options.count == 2,
+              let id = UUID(uuidString: input.options[0]),
+              !input.options[1].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return AgentInvocation(id: id, profile: input.options[1], command: input.command)
+    }
+
+    static func runAgent(args: [String]) async throws -> Never {
+        guard let input = agentArguments(args) else {
+            fputs("usage: bao-buddy agent-exec GRANT_ID PROFILE_ID -- COMMAND [ARGS...]\n", stderr)
+            exit(2)
+        }
+        let profile = try BaoBuddyHelperCLI.loadActiveProfile(exactID: input.profile)
+        let store = AgentGrantSlot.store(input.id, profile: profile)
+        guard let token = try store.readGrant() else {
+            fputs("bao-buddy agent-exec: no saved grant for this request.\n", stderr)
+            exit(noGrantExitCode)
+        }
+        let active: Bool
+        do {
+            let info = try await OpenBaoClient(profile: profile).lookupSavedGrant(token: token)
+            active = info?.scope.hasPrefix("TASK=\(input.id.uuidString) ") == true &&
+                info?.isNonrenewableOrphan == true
+        } catch {
+            fputs("bao-buddy agent-exec: could not verify the grant with its issuer.\n", stderr)
+            exit(1)
+        }
+        guard active else {
+            fputs("bao-buddy agent-exec: this request has no active grant.\n", stderr)
+            exit(noGrantExitCode)
+        }
+        let env = environment(base: ProcessInfo.processInfo.environment, token: token,
+                              address: profile.openbao.address, namespace: profile.openbao.namespace)
+        replaceProcess(command: input.command, environment: env)
+    }
+
     static func run(args: [String]) throws -> Never {
         guard let invocation = split(args) else {
             fputs("bao-buddy exec: name a command after --. \(usage)\n", stderr)

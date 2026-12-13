@@ -150,6 +150,7 @@ struct BaoDemoBanner: View {
             .controlSize(.small)
             .tint(BaoTheme.brand)
             .fixedSize()
+            .accessibilityIdentifier("exitDemoBanner")
             .accessibilityLabel("Exit Demo Mode")
             .accessibilityInputLabels([Text("Exit"), Text("Exit Demo Mode")])
         }

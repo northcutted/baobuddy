@@ -38,12 +38,18 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSPopoverDelegat
         let service = ReceiverStoreService(state: state)
         service.start()
         receiverStore = service
-        let listener = ReceiveListenerService()
+        state.tasks.changed = { [weak self] incoming in
+            self?.updateButtonAppearance()
+            if incoming { self?.showPopover() }
+        }
+        state.tasks.start()
+        let listener = ReceiveListenerService(inbox: state.tasks)
         listener.start()
         receiveListener = listener
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        state.tasks.stop()
         receiveListener?.stop()
         receiverStore?.stop()
     }
@@ -58,7 +64,14 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSPopoverDelegat
 
     private func updateButtonAppearance() {
         guard let button = statusItem.button else { return }
-        if state.isMacActive || state.isRemoteActive {
+        if !state.tasks.open.isEmpty || state.tasks.hasIssue {
+            let count = state.tasks.open.count
+            let pending = state.tasks.pending.count
+            let status = state.tasks.hasIssue ? "Check task access" : (pending > 0 ? "Requests waiting" : "Open tasks")
+            let icon = state.tasks.hasIssue ? "exclamationmark.shield" : (pending > 0 ? "bell.badge" : "lock.open.fill")
+            button.image = NSImage(systemSymbolName: icon, accessibilityDescription: status)
+            button.title = count == 0 ? "" : " \(count)"
+        } else if state.isMacActive || state.isRemoteActive {
             button.image = Self.brandGlyph(
                 "MenuBarGlyphUnlocked",
                 fallbackSymbol: "lock.open.fill",

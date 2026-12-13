@@ -19,8 +19,12 @@ public struct GrantActivityAttributes: ActivityAttributes, Sendable {
     public var serverName: String
     public var targetName: String
     public var reason: String
+    public var taskID: UUID?
+    public var deliveryID: String?
 
-    public init(serverName: String, targetName: String, reason: String) {
+    public init(serverName: String, targetName: String, reason: String, taskID: UUID? = nil, deliveryID: String? = nil) {
+        self.taskID = taskID
+        self.deliveryID = deliveryID
         self.serverName = serverName
         self.targetName = targetName
         self.reason = reason

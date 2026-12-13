@@ -6,6 +6,7 @@ import SwiftUI
 struct QRScannerSheetView: View {
     @Environment(\.dismiss) private var dismiss
     let enforceTLSPinning: Bool
+    var taskCode: ((String) throws -> Void)?
     let onScanned: (BaoProfile) -> Void
 
     @State private var scanError: String?
@@ -44,7 +45,7 @@ struct QRScannerSheetView: View {
                                     .foregroundStyle(.red)
                                     .multilineTextAlignment(.center)
                             }
-                            Text("Point at the QR code shown in BaoBuddy on your Mac or `bao-buddy export-profile --qr`.")
+                            Text(taskCode == nil ? "Point at the QR code shown in BaoBuddy on your Mac or `bao-buddy export-profile --qr`." : "Scan the code in Mac Settings → Integrations.")
                                 .font(.footnote)
                                 .foregroundStyle(.white)
                                 .multilineTextAlignment(.center)
@@ -68,6 +69,12 @@ struct QRScannerSheetView: View {
 
     private func handleScannedCode(_ raw: String) {
         do {
+            if let taskCode {
+                try taskCode(raw)
+                BaoHaptics.notify(.success)
+                dismiss()
+                return
+            }
             let profile = try ProfileTransferCodec.decode(
                 text: raw,
                 requireHostKey: true,

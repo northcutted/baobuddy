@@ -91,6 +91,16 @@ To use the grant, run the command through `bao-buddy exec`. It gets the token as
 
 Look for **No active grant.**
 
+## Approve an agent request
+
+In **Settings → Integrations**, choose **Start walkthrough** to try approval, denial and ending access without credentials. For a real task, choose the MCP client, copy its configuration and project rules, and follow the [agent guide](../examples/agent-prompts/README.md). The same flow works with OpenBao and Vault.
+
+A new request opens the menu bar window. Check the server, the raw policies, the supplied reason and the countdown. The client name is self-reported. Select **Approve** to use Touch ID, or decide on a [paired iPhone](../examples/agent-prompts/README.md#approve-on-a-paired-iphone). The agent gets a reply when that task's grant is ready. Select **Revoke** on a task to end only that grant.
+
+Use **Task history** to retry cleanup after an interruption. Keep the original profile until cleanup is complete. Shared Mac grants still have separate status and revoke controls.
+
+For [Agency workspace requests](AGENCY.md), start in Agency Ops. Check the workspace and request ID in BaoBuddy before approving. The grant applies to all workloads in that workspace. Closing the review leaves the decision in Ops.
+
 ## Tour the app
 
 Open **BaoBuddyHelper.app** from Applications. Opened without CLI arguments (from Finder, Spotlight, or Login Items), it runs in the menu bar. You can also run `bao-buddy menubar`. The menu bar glyph is locked when idle and unlocked, with the remaining time, while a grant is active.
@@ -116,10 +126,13 @@ Open **BaoBuddyHelper.app** from Applications. Opened without CLI arguments (fro
 | --- | --- |
 | **Servers** | **Add Server** (**Add Server Manually…** or **Import Profile JSON…**) and the **OpenTofu Builder…**. Each server has **Test Connection**, **Edit…**, **Share & Export**, and **Remove…**. |
 | **Hardware Keys** | The **Hardware Approval Key** (Touch ID) for the active server, and the optional **Remote Host SSH Key** |
+| **Integrations** | Client configuration, a helper test, offline practice, task notifications, paired phones and task history. |
 | **Activity** | Approvals and revocations made on this Mac, from the menu bar and the CLI. It stores metadata only, never tokens or keys. |
 | **General** | **Start BaoBuddy at Login**, **Expiry Notifications**, the AI agent and MCP configuration buttons, support links, **Copy Diagnostics**, and version information |
 
 ## Receive grants approved on your iPhone
+
+This section covers shared grants. For an agent waiting on its own request, use [task pairing](../examples/agent-prompts/README.md#approve-on-a-paired-iphone).
 
 **Applies to:** Mac app, iPhone app
 

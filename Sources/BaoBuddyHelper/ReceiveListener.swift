@@ -1,4 +1,5 @@
 #if os(macOS)
+import BaoBuddyCore
 import BaoBuddySSH
 import Foundation
 
@@ -30,11 +31,16 @@ struct ListenerKeyEntry: Codable, Equatable {
     var key: String
     var profileID: String
     var comment: String
+    var pairing: AgentPairing?
+    enum Access: String, Codable { case tasks, sharedAndTasks }
+    // A missing purpose is valid only for an existing shared receiver entry with no pairing.
+    var access: Access?
+    var tasksOnly: Bool { access == .tasks }
 
     enum CodingKeys: String, CodingKey {
         case key
         case profileID = "profile_id"
-        case comment
+        case comment, pairing, access
     }
 }
 
@@ -80,6 +86,9 @@ struct ListenerConfig: Codable, Equatable {
                         + "A key can deliver grants for only one profile. Remove it first with --remove, then run this command again."
                 )
             }
+            guard !existing.tasksOnly else {
+                throw ReceiveError(message: "This key is paired for task approvals only. Unpair the phone before granting shared access.")
+            }
             return .alreadyRegistered
         }
         keys.append(Entry(key: "\(key.type) \(key.blob)", profileID: profileID, comment: key.comment))
@@ -100,6 +109,39 @@ struct ListenerConfig: Codable, Equatable {
         return outcome
     }
 
+    mutating func pair(_ key: SSHPublicKey, invitation: AgentPairing) throws {
+        guard AgentPairing.fingerprint("\(key.type) \(key.blob)") == invitation.phoneKey else {
+            throw AgentTaskError.invalidPairing
+        }
+        if let index = keys.firstIndex(where: { AgentPairing.fingerprint($0.key) == invitation.phoneKey }) {
+            guard keys[index].profileID == invitation.profileID else { throw AgentTaskError.invalidPairing }
+            keys[index].pairing = invitation
+            if keys[index].access == nil { keys[index].access = .sharedAndTasks }
+        } else {
+            _ = try add(key, profileID: invitation.profileID)
+            keys[keys.count - 1].pairing = invitation
+            keys[keys.count - 1].access = .tasks
+        }
+        enabled = true
+        try validate()
+    }
+
+    mutating func unpair(_ id: UUID) {
+        guard let index = keys.firstIndex(where: { $0.pairing?.id == id }) else { return }
+        if keys[index].tasksOnly {
+            keys.remove(at: index)
+        } else {
+            keys[index].pairing = nil
+            keys[index].access = nil
+        }
+        if keys.isEmpty { enabled = false }
+    }
+
+    func entry(for line: String) -> Entry? {
+        guard let id = profileID(forKey: line) else { return nil }
+        return keys.first { $0.profileID == id && AgentPairing.fingerprint($0.key) == AgentPairing.fingerprint(line) }
+    }
+
     /// Refuses a file BaoBuddy wouldn't have written: a bad port, a malformed key, an unsafe
     /// profile id, or one key listed twice.
     func validate() throws {
@@ -114,6 +156,10 @@ struct ListenerConfig: Codable, Equatable {
             guard ReceiverConfig.isSafeProfileID(entry.profileID) else {
                 throw ReceiveError(message: "listener.json has a profile id with characters that can't be used.")
             }
+            if let pairing = entry.pairing {
+                guard entry.access != nil, pairing.profileID == entry.profileID, pairing.phoneKey == AgentPairing.fingerprint(entry.key),
+                      pairing.target.port == port else { throw AgentTaskError.invalidPairing }
+            } else if entry.access != nil { throw AgentTaskError.invalidPairing }
             guard seen.insert(key.blob).inserted else {
                 throw ReceiveError(message: "listener.json lists the same key more than once.")
             }
@@ -154,6 +200,7 @@ struct ListenerConfigFile {
     }
 
     func write(_ config: ListenerConfig) throws {
+        try config.validate()
         try ReceiverFiles.ensurePrivateDirectory(url.deletingLastPathComponent())
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]

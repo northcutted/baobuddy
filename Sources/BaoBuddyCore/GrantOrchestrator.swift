@@ -175,10 +175,10 @@ public struct GrantOrchestrator: Sendable {
         let mintStartedAt = now()
         let minted: MintedToken
         do {
-            minted = try await mint(signIn: signIn, ttlSeconds: request.hours * 3600, GrantTokenParameters(
+            minted = try await mint(signIn: signIn, ttlSeconds: request.ttlSeconds, GrantTokenParameters(
                 role: profile.openbao.tokenRoles.mac,
                 policies: request.openBaoPolicies(profile: profile),
-                ttl: "\(request.hours * 3600)s",
+                ttl: "\(request.ttlSeconds)s",
                 displayName: "grant-local",
                 metadata: metadata(on: "local", why: request.why, scope: auditScope)
             ))
@@ -187,7 +187,7 @@ public struct GrantOrchestrator: Sendable {
             throw error
         }
 
-        let effectiveTTL = min(request.hours * 3600, minted.leaseDurationSeconds)
+        let effectiveTTL = min(request.ttlSeconds, minted.leaseDurationSeconds)
         let grantDeadline = mintStartedAt.addingTimeInterval(TimeInterval(effectiveTTL))
         let artifacts: [MintedExtensionArtifact]
         do {
@@ -208,7 +208,7 @@ public struct GrantOrchestrator: Sendable {
             // Report a replacement only when the server confirmed it.
             replaced = (try? await openbao.revokeSelf(token: old)) != nil
         }
-        let duration = request.hours == 1 ? "1 hour" : "\(request.hours) hours"
+        let duration = request.durationText
         let saved = artifacts.isEmpty ? "" : " Saved \(artifacts.map(\.name).joined(separator: ", ")) to the Keychain."
         return GrantOutcome(
             message: "Saved grant on this device (\(duration)).\(saved) \(reason)",
@@ -241,6 +241,7 @@ public struct GrantOrchestrator: Sendable {
         if let policyViolation {
             throw GrantRequestError.organizationPolicy(policyViolation)
         }
+        guard request.agency == nil else { throw AgencyGrantError.invalidLink }
         try request.validate(against: profile)
         let duration = GrantDurationText.hours(request.hours)
         var reason = String(
@@ -255,14 +256,14 @@ public struct GrantOrchestrator: Sendable {
         let signIn = try await signIn(reason: reason, scope: scope)
         do {
             let mintStartedAt = now()
-            let minted = try await mint(signIn: signIn, ttlSeconds: request.hours * 3600, GrantTokenParameters(
+            let minted = try await mint(signIn: signIn, ttlSeconds: request.ttlSeconds, GrantTokenParameters(
                 role: profile.openbao.tokenRoles.mac,
                 policies: request.openBaoPolicies(profile: profile),
-                ttl: "\(request.hours * 3600)s",
+                ttl: "\(request.ttlSeconds)s",
                 displayName: "grant-\(via)",
                 metadata: metadata(on: "direct", why: request.why, scope: scope)
             ))
-            let effectiveTTL = min(request.hours * 3600, minted.leaseDurationSeconds)
+            let effectiveTTL = min(request.ttlSeconds, minted.leaseDurationSeconds)
             let grantDeadline = mintStartedAt.addingTimeInterval(TimeInterval(effectiveTTL))
             let artifacts: [MintedExtensionArtifact]
             do {
@@ -330,10 +331,10 @@ public struct GrantOrchestrator: Sendable {
         var pushToken = ""
         do {
             let mintStartedAt = now()
-            let minted = try await mint(signIn: signIn, ttlSeconds: request.hours * 3600, GrantTokenParameters(
+            let minted = try await mint(signIn: signIn, ttlSeconds: request.ttlSeconds, GrantTokenParameters(
                 role: profile.openbao.tokenRoles.t3,
                 policies: request.openBaoPolicies(profile: profile),
-                ttl: "\(request.hours * 3600)s",
+                ttl: "\(request.ttlSeconds)s",
                 displayName: "grant-remote",
                 metadata: metadata(on: "remote", why: request.why, scope: auditScope)
             ))
@@ -346,7 +347,7 @@ public struct GrantOrchestrator: Sendable {
             }
             mintedAccessor = minted.accessor
 
-            let effectiveTTL = min(request.hours * 3600, minted.leaseDurationSeconds)
+            let effectiveTTL = min(request.ttlSeconds, minted.leaseDurationSeconds)
             let grantDeadline = mintStartedAt.addingTimeInterval(TimeInterval(effectiveTTL))
             let grantDeadlineEpoch = UInt64(max(0, Int64(floor(grantDeadline.timeIntervalSince1970))))
 
@@ -354,6 +355,8 @@ public struct GrantOrchestrator: Sendable {
                 try onRemoteGrantMinted(minted.accessor, grantDeadline)
                 persistedAccessor = true
             }
+
+            try request.agency?.verifyMint(minted)
 
             // An SSH certificate can't be revoked once signed. Recompute remaining TTL against the
             // anchored mint deadline right before signing, and verify `valid_before <= grantDeadline`

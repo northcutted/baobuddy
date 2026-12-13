@@ -3,15 +3,36 @@ import CryptoKit
 import Foundation
 import XCTest
 
-private final class InMemoryMacGrantStore: MacGrantStore, @unchecked Sendable {
+private final class InMemoryMacGrantStore: AgentGrantStore, @unchecked Sendable {
     var token: String?
     var artifacts: [String: String] = [:]
+
+    func readGrant() throws -> String? { token }
+
+    func deleteRevokedGrant(matching expected: String) throws {
+        guard token == expected else { throw CocoaError(.fileReadCorruptFile) }
+        token = nil
+    }
 
     func replaceGrant(_ newToken: String, artifacts list: [MintedExtensionArtifact]) throws -> String? {
         let previous = token
         artifacts = Dictionary(uniqueKeysWithValues: list.map { ($0.name, $0.content) })
         token = newToken
         return previous
+    }
+}
+
+private final class AgentTestStores: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [UUID: InMemoryMacGrantStore] = [:]
+
+    func slot(_ id: UUID) -> InMemoryMacGrantStore {
+        lock.withLock {
+            if let existing = entries[id] { return existing }
+            let store = InMemoryMacGrantStore()
+            entries[id] = store
+            return store
+        }
     }
 }
 
@@ -163,6 +184,64 @@ final class LiveOpenBaoE2ETests: XCTestCase {
         XCTAssertTrue(info.policies.contains("app-read"))
         XCTAssertTrue(info.policies.contains("e2e-ext-read"))
         XCTAssertEqual(info.why, "swift live e2e")
+
+        // Two requests for identical policies get distinct grants. Ending one must leave
+        // the other job and the original interactive grant usable.
+        // Use the real MCP parser and provider. Only the UI, signing hardware and local disk are doubles.
+        let slots = AgentTestStores()
+        let access = OpenBaoAgentAccess(
+            review: { _ in .proceed }, signer: { _ in signer },
+            makeStore: { id, _ in slots.slot(id) }, record: { _ in }
+        )
+        let server = BaoMCPServer(backend: MockMCPBackend(profiles: [profile]), agentAccess: access)
+        func call(_ tool: String, _ args: String) async throws -> [String: Any] {
+            let line = #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"\#(tool)","arguments":\#(args)}}"#
+            let response = await server.handleLine(line)
+            let raw = try XCTUnwrap(response)
+            let envelope = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any])
+            let result = try XCTUnwrap(envelope["result"] as? [String: Any])
+            let content = try XCTUnwrap(result["content"] as? [[String: Any]])
+            let json = try XCTUnwrap(content.first?["text"] as? String)
+            return try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        }
+        func issue(deliver: Bool = true) async throws -> (id: UUID, token: String) {
+            let fields = try await call("baobuddy_request_access", #"{"policies":["app-read"],"why":"agent e2e"}"#)
+            let id = try XCTUnwrap(UUID(uuidString: fields["grant_id"] as? String ?? ""))
+            XCTAssertEqual(fields["approved"] as? Bool, true)
+            XCTAssertEqual(fields["exec_prefix"] as? [String], ["bao-buddy", "agent-exec", id.uuidString, profile.id, "--"])
+            let token = try XCTUnwrap(slots.slot(id).token)
+            let payload = try JSONSerialization.data(withJSONObject: fields)
+            XCTAssertFalse(String(decoding: payload, as: UTF8.self).contains(token))
+            await access.finishReview(delivered: deliver)
+            return (id, token)
+        }
+
+        func assertEnded(_ grant: (id: UUID, token: String)) async throws {
+            XCTAssertTrue(slots.slot(grant.id).token == nil)
+            do {
+                _ = try await client.lookupSelf(token: grant.token)
+                XCTFail("An ended agent grant still worked")
+            } catch OpenBaoError.httpError(let code, _) {
+                XCTAssertEqual(code, 403)
+            }
+        }
+
+        let first = try await issue()
+        let second = try await issue()
+        XCTAssertNotEqual(first.id, second.id)
+        XCTAssertFalse(first.token == second.token)
+        let result = try await call("baobuddy_end_access", #"{"grant_id":"\#(first.id.uuidString)"}"#)
+        XCTAssertEqual(result["state"] as? String, "revoked")
+        try await assertEnded(first)
+        let secondInfo = try await client.lookupSavedGrant(token: second.token)
+        XCTAssertEqual(secondInfo?.why, "agent e2e")
+        let lost = try await issue(deliver: false)
+        try await assertEnded(lost)
+        let unresolved = await access.close()
+        XCTAssertTrue(unresolved.isEmpty)
+        try await assertEnded(second)
+        let originalInfo = try await client.lookupSelf(token: mintedToken)
+        XCTAssertEqual(originalInfo.why, "swift live e2e")
 
         // 6. Revoke the grant by accessor using a fresh ES256 JWT sign-in, then confirm OpenBao rejects it.
         try await orchestrator.revokeRemoteGrant(accessor: accessor)

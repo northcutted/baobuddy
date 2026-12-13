@@ -163,6 +163,14 @@ bao-buddy profile list                  # also: profile use|show|remove NAME
 
 You can still read the token with `security find-generic-password -s openbao-grant.<binding> -w`, but `security` isn't the app that saved it, so macOS asks for your login keychain password, and asks again for each new grant. Extension credentials (`openbao-grant-artifact.<binding>`) are read with `security` for now.
 
+### Temporary access for a local agent
+
+The [agent setup guide](../examples/agent-prompts/README.md) covers the stdio MCP flow. The agent calls `baobuddy_request_access`, waits on that call and uses the returned `exec_prefix` only after approval. Its form is `bao-buddy agent-exec GRANT_ID PROFILE_ID -- COMMAND [ARGS...]`. The helper supplies its executable path. This command uses the named request's Keychain entry and checks it online before starting the child with the same environment variables as `exec`. Missing, inactive or unverifiable grants stop execution.
+
+Use `minutes` for 15, 30 or 45 minutes, or `hours` for whole hours up to the profile maximum. Supply only one duration. The request expires after 90 seconds. The MCP call waits while you review on the Mac or a [paired phone](../examples/agent-prompts/README.md#approve-on-a-paired-iphone). Only the exact request can resume the agent.
+
+Call `baobuddy_end_access` with the returned `grant_id` on the same connection. The ordinary `status`, `exec` and `revoke` commands operate on shared grants only.
+
 ### Receiving grants on this Mac
 
 ```bash
@@ -234,6 +242,31 @@ Query parameters:
 A command, or any other value with `&`, `=`, `+`, `%`, quotes or `;`, must be percent-encoded in the link. BaoBuddy's own links encode everything except letters, digits and `-._~`.
 
 Every link is validated against the local profile and shown in the **Approve Grant** sheet, which lists each policy and SSH login and shows a command in full. BaoBuddy never approves on its own or asks for biometrics until you tap **Approve**. A link's `profile` applies to that approval only: it never changes your active server, and a `profile` that isn't set up is an error rather than a fallback to another server. Links that arrive while an approval is in progress are ignored.
+
+### Agency workspace requests
+
+See [Review an Agency workspace request](AGENCY.md) for setup, approval, and revocation on Mac or iPhone. **Every workload in the named workspace can use the grant.** Compare the workspace, request ID, reason, read or write access, duration and receiver with Ops before approving. A link can come from anyone. Only the Agency gateway can confirm that a matching request is still pending.
+
+For a new installation, have the operator generate a pairing file or QR code with `agency-pair`. Check the server address and verify the receiver fingerprint independently. Import the unique `Agency-<site>` profile in Servers and register each device’s public keys. The v2 request link names the saved read policy and, for an elevated request, the write policy. Both must match the saved profile. Links carry no issuer URL, receiver override or credential. A catalog of arbitrary policies cannot be substituted for an explicit mapping. The workspace gets a short-lived remote grant. The agent on a paired Mac uses a separate flow.
+
+For the original deployment, save a unique profile named `Agency` with one SSH receiver and its trusted host key. Register the device's approval and SSH keys. Use the standard `policies` mapping with `read` set to `lab-read` and `write` set to `lab-write`. Omit `grant_policies`. Use the remote token role configured for the Agency host. The issued token must have exactly the requested policies, plus optional `default`. Use a dedicated profile for these links.
+
+This example requests one hour of read access.
+
+```text
+baobuddy://grant?profile=Agency&target=remote&r=HOURS%3D1%20WHY%3Dlab-ops%3A%20agency%20gr-0123456789abcdef01234567%3A%20Check%20health
+```
+
+A write request adds `WRITE=1` between the duration and reason.
+
+```text
+HOURS=1 WRITE=1 WHY=lab-ops: agency gr-0123456789abcdef01234567: Check health
+```
+
+- Send only `profile=Agency`, `target=remote` and one percent-encoded `r`. Use whole hours from 1 through 12 within the profile limit. Additional selectors, scope flags and changes to the saved profile invalidate the review.
+- The reason starts with a lowercase DNS label of up to 63 characters, then `: agency gr-`, 24 lowercase hexadecimal digits, `: ` and the human reason. Use ASCII letters, digits, single spaces and `.,:;()/_+-#`. The entire value after `WHY=` must fit in 120 bytes without trimming or filtering.
+- BaoBuddy checks the policies, lifetime, orphan and renewal flags, and any echoed metadata in the mint response. A failed check stops delivery and triggers revocation. The receiver gets the original three-line format with empty certificate and push fields. Only Agency performs `lookup-self` with the issued token, which may be restricted to the gateway’s IP. The gateway must check `on=remote`, the entire decoded request in `scope`, the entire prefixed reason in `why`, the policies and the remaining lifetime against the pending request.
+- **Close** dismisses the review locally. Use Agency Ops to deny, cancel, follow the request or end workspace access. Delivery to the receiver alone cannot establish that the waiting agent resumed. The local Mac task inbox and paired iPhone task controls are separate.
 
 ## Remote SSH target protocol (optional)
 

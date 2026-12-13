@@ -101,8 +101,16 @@ public struct TokenLookupInfo: Equatable, Sendable {
     public let policies: [String]
     public let displayName: String
     public let why: String
+    public let scope: String
+    public let destination: String
+    /// Missing issuer fields never count as a verified lifetime.
+    public let isNonrenewableOrphan: Bool
 
-    public init(ttlSeconds: Int, policies: [String], displayName: String, why: String) {
+    public init(ttlSeconds: Int, policies: [String], displayName: String, why: String,
+                scope: String = "", destination: String = "", isNonrenewableOrphan: Bool = false) {
+        self.scope = scope
+        self.destination = destination
+        self.isNonrenewableOrphan = isNonrenewableOrphan
         self.ttlSeconds = ttlSeconds
         self.policies = policies
         self.displayName = displayName
@@ -119,14 +127,20 @@ public struct MintedToken: Equatable, Sendable {
     public let renewable: Bool
     public let orphan: Bool
     public let leaseDurationSeconds: Int
+    /// The issuer can return effective policies in addition to the token's own policies.
+    public let effectivePolicies: [String]
+    public let metadata: [String: String]?
 
-    public init(token: String, accessor: String, policies: [String], renewable: Bool, orphan: Bool, leaseDurationSeconds: Int) {
+    public init(token: String, accessor: String, policies: [String], renewable: Bool, orphan: Bool,
+                leaseDurationSeconds: Int, effectivePolicies: [String]? = nil, metadata: [String: String]? = nil) {
         self.token = token
         self.accessor = accessor
         self.policies = policies
         self.renewable = renewable
         self.orphan = orphan
         self.leaseDurationSeconds = leaseDurationSeconds
+        self.effectivePolicies = effectivePolicies ?? policies
+        self.metadata = metadata
     }
 
     /// Confirms the server minted what the user approved: exactly the requested policies (plus
@@ -335,7 +349,9 @@ public struct OpenBaoClient: Sendable {
             policies: policies,
             renewable: auth["renewable"] as? Bool ?? true,
             orphan: auth["orphan"] as? Bool ?? false,
-            leaseDurationSeconds: auth["lease_duration"] as? Int ?? 0
+            leaseDurationSeconds: auth["lease_duration"] as? Int ?? 0,
+            effectivePolicies: auth["policies"].map { $0 as? [String] ?? [] },
+            metadata: auth["metadata"] is NSNull ? nil : auth["metadata"].map { $0 as? [String: String] ?? [:] }
         )
     }
 
@@ -407,7 +423,9 @@ public struct OpenBaoClient: Sendable {
             ttlSeconds: ttl,
             policies: policies,
             displayName: displayName,
-            why: meta["why"] ?? ""
+            why: meta["why"] ?? "",
+            scope: meta["scope"] ?? "", destination: meta["on"] ?? "",
+            isNonrenewableOrphan: (data["orphan"] as? Bool) == true && (data["renewable"] as? Bool) == false
         )
     }
 

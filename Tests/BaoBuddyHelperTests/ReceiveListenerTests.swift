@@ -3,6 +3,7 @@ import BaoBuddyCore
 import BaoBuddySSH
 import CryptoKit
 import Foundation
+import SwiftUI
 import XCTest
 @testable import BaoBuddyHelper
 
@@ -476,6 +477,285 @@ final class ReceiveListenerServiceTests: XCTestCase {
         let state = try XCTUnwrap(ListenerState.read(base: directory))
         XCTAssertFalse(state.listening)
         XCTAssertTrue(state.error?.contains("Other users can change") ?? false, "\(state)")
+    }
+}
+
+private final class TestTaskSlot: AgentGrantStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: String?
+    func readGrant() throws -> String? { lock.withLock { value } }
+    func deleteRevokedGrant(matching token: String) throws {
+        try lock.withLock {
+            guard value == token else { throw AgentTaskError.mismatch }
+            value = nil
+        }
+    }
+    func replaceGrant(_ token: String, artifacts: [MintedExtensionArtifact]) throws -> String? {
+        lock.withLock {
+            defer { value = token }
+            return value
+        }
+    }
+}
+
+extension ReceiveListenerServiceTests {
+    private func request(_ profile: BaoProfile, minutes: Int = 15) throws -> AgentAccessRequest {
+        let grant = GrantRequest(target: .mac, hours: 1, customPolicies: ["app-read"], why: "Inspect staging")
+        return try AgentAccessRequest(profile: profile, grant: grant, minutes: minutes)
+    }
+
+    // Unix socket addresses are short on macOS. Use a compact subdirectory of the test runner's temp folder.
+    private func socketBase() throws -> URL {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("bb-\(UUID().uuidString.prefix(12))")
+        try ReceiverFiles.ensurePrivateDirectory(base)
+        addTeardownBlock { try? FileManager.default.removeItem(at: base) }
+        return base
+    }
+
+    private func connect(_ inbox: MacTaskInbox, profile: BaoProfile) throws
+        -> (ReceiveListenerService, AgentPairing, NIOSSHGranterClient) {
+        let host = SSHHostKey.ed25519(Curve25519.Signing.PrivateKey())
+        let (line, key) = ed25519Line()
+        var config = ListenerConfig.empty
+        config.port = try freePort()
+        let target = BaoT3GranterConfig(name: "Test", host: "127.0.0.1", port: config.port,
+                                       user: "anyone", hostKey: host.openSSHPublicKey)
+        let pair = AgentPairing(profile: profile, target: target, phonePublicKey: line)
+        let code = try pair.code()
+        XCTAssertEqual(try AgentPairing.decode(code, profile: profile, phonePublicKey: line), pair)
+        XCTAssertThrowsError(try AgentPairing.decode(code, profile: profile, phonePublicKey: ed25519Line().line))
+        XCTAssertThrowsError(try AgentPairing.decode(code, profile: profile, phonePublicKey: line, now: pair.created.addingTimeInterval(600)))
+        try config.pair(try SSHPublicKey.parse(line), invitation: pair)
+        try ListenerConfigFile(url: ReceiveListener.configURL(base: directory)).write(config)
+        let service = ReceiveListenerService(base: directory, inbox: inbox, loadHostKey: { host },
+                                             runner: RecordingRunner(), bindHosts: ["127.0.0.1"])
+        service.reconcile()
+        XCTAssertEqual(service.listeningPort, config.port)
+        return (service, pair, NIOSSHGranterClient(config: target, identity: .ed25519(key), timeoutSeconds: 5))
+    }
+
+    private func waitForRequests(_ count: Int, inbox: MacTaskInbox) async throws {
+        for _ in 0..<150 where inbox.pending.count < count {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(inbox.pending.count, count, inbox.problem ?? "No requests")
+    }
+
+    @MainActor
+    func testMacApprovalCardAtMenuWidth() throws {
+        let base = try socketBase()
+        let profile = listenerProfile(id: "staging")
+        let inbox = MacTaskInbox(base: base, notify: false, resolve: { _ in profile })
+        let task = AgentTask(request: try request(profile), reportedClient: "Build assistant")
+        XCTAssertNotNil(inbox.receive(.init(operation: .submit, owner: UUID(), id: task.id, task: task)))
+        let card = MacTaskCards(inbox: inbox, busy: false, settings: {})
+            .frame(width: 316).padding(14).background(Color.white).environment(\.colorScheme, .light)
+        let renderer = ImageRenderer(content: card)
+        renderer.scale = 2
+        let image = try XCTUnwrap(renderer.cgImage)
+        XCTAssertEqual(image.width, 688)
+        XCTAssertGreaterThan(image.height, 300)
+        XCTAssertLessThan(image.height, 1080, "A short request should fit in one menu view")
+        if let path = ProcessInfo.processInfo.environment["BAOBUDDY_CARD_CAPTURE"] {
+            let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+            try data.write(to: URL(fileURLWithPath: path))
+        }
+    }
+
+    func testPairedPhoneDeniesOnlySelectedRequestAndCannotUseSharedReceiver() async throws {
+        let base = try socketBase()
+        let profile = listenerProfile(id: "mac")
+        let inbox = MacTaskInbox(base: base, notify: false, resolve: { _ in profile })
+        inbox.start()
+        defer { inbox.stop() }
+        let (service, pairing, phone) = try connect(inbox, profile: profile)
+        defer { service.stop() }
+        let first = try request(profile)
+        let second = try request(profile, minutes: 30)
+        let client = MacTaskClient(base: base)
+        await client.rememberClient("spoof\npermission")
+        await client.rememberClient("Local test")
+        let one = Task { await client.requestAccess(first) }
+        let two = Task { await MacTaskClient(base: base).requestAccess(second) }
+        defer { one.cancel(); two.cancel() }
+        try await waitForRequests(2, inbox: inbox)
+        XCTAssertNil(inbox.receive(.init(operation: .status, owner: UUID(), id: first.id)))
+        XCTAssertEqual(inbox.task(first.id)?.reportedClient, "Local test")
+        let reply = try await phone.agent(.init(.list, pairing: pairing.id))
+        XCTAssertEqual(Set(reply.tasks.map(\.id)), [first.id, second.id])
+        do {
+            _ = try await phone.agent(.init(.deny, pairing: UUID(), id: first.id))
+            XCTFail("Another pairing must not decide this request")
+        } catch {}
+        do {
+            _ = try await phone.status()
+            XCTFail("Task pairing must not authorize shared grants")
+        } catch {}
+        let denial = try await phone.agent(.init(.deny, pairing: pairing.id, id: first.id))
+        XCTAssertEqual(denial.updated?.state, .denied)
+        guard case .denied = await one.value else { return XCTFail("Wrong decision") }
+        XCTAssertEqual(inbox.pending.map(\.id), [second.id])
+        two.cancel()
+        _ = await two.value
+        XCTAssertEqual(inbox.task(second.id)?.state, .cancelled)
+        XCTAssertEqual(permissions(of: base.appendingPathComponent("agent-tasks.json")), 0o600)
+        inbox.clearHistory()
+        XCTAssertTrue(inbox.history.isEmpty)
+    }
+
+    func testPairingDoesNotWidenExistingKeysOrDiscardOfflineRevocationRecords() throws {
+        let profile = listenerProfile(id: "mac")
+        let (line, _) = ed25519Line()
+        let key = try SSHPublicKey.parse(line)
+        var listener = ListenerConfig.empty
+        let target = BaoT3GranterConfig(name: "Build", host: "build.example", port: listener.port, user: "build",
+            hostKey: SSHHostKey.ed25519(Curve25519.Signing.PrivateKey()).openSSHPublicKey)
+        let pairing = AgentPairing(profile: profile, target: target, phonePublicKey: line)
+        try listener.pair(key, invitation: pairing)
+        XCTAssertThrowsError(try listener.add(key, profileID: profile.id))
+        var corrupted = listener
+        corrupted.keys[0].access = nil
+        XCTAssertThrowsError(try corrupted.validate())
+        listener.unpair(pairing.id)
+        XCTAssertTrue(listener.keys.isEmpty)
+        _ = try listener.add(key, profileID: profile.id)
+        try listener.pair(key, invitation: pairing)
+        listener.unpair(pairing.id)
+        XCTAssertEqual(listener.profileID(forKey: line), profile.id)
+        XCTAssertNil(listener.entry(for: line)?.pairing)
+
+        let url = directory.appendingPathComponent("phone.json")
+        let store = AgentDeviceStore(url: url)
+        try store.remember(pairing, for: profile)
+        let first = AgentTask(request: try request(profile))
+        let second = AgentTask(request: try request(profile))
+        for task in [first, second] {
+            try store.record(task, profile: profile, pair: pairing, accessor: task.id.uuidString, expires: Date().addingTimeInterval(900))
+        }
+        XCTAssertThrowsError(try store.record(first, profile: profile, pair: pairing, accessor: "other", expires: Date().addingTimeInterval(900)))
+        try store.forget(pairing)
+        try store.remove(id: first.id, accessor: second.id.uuidString)
+        XCTAssertEqual(try store.receipts(for: profile).count, 2)
+        try store.remove(id: first.id, accessor: first.id.uuidString)
+        XCTAssertEqual(try AgentDeviceStore(url: url).receipts(for: profile).map(\.id), [second.id])
+        XCTAssertTrue(try store.pairs(for: profile).isEmpty)
+    }
+
+    func testQueueRejectsReplaysAndExpiresStaleRequestsAcrossRestarts() throws {
+        let base = try socketBase()
+        let profile = listenerProfile(id: "mac")
+        let inbox = MacTaskInbox(base: base, notify: false, resolve: { _ in profile })
+        inbox.start()
+        let now = Date()
+        for seconds in [36, 91, 0] {
+            let task = AgentTask(request: try request(profile), now: now)
+            let submit = MacTaskMessage(operation: .submit, owner: UUID(), id: task.id, task: task)
+            XCTAssertNotNil(inbox.receive(submit, now: now))
+            XCTAssertNil(inbox.receive(submit, now: now))
+            inbox.sweep(now: now.addingTimeInterval(Double(seconds)))
+            XCTAssertEqual(inbox.task(task.id)?.state, seconds == 36 ? .cancelled : seconds == 91 ? .timedOut : .waiting)
+        }
+        inbox.stop()
+        let restored = MacTaskInbox(base: base, notify: false, resolve: { _ in profile })
+        restored.start()
+        defer { restored.stop() }
+        XCTAssertEqual(restored.history.map(\.state), [.cancelled, .timedOut, .cancelled])
+        XCTAssertTrue(restored.open.isEmpty)
+    }
+
+    func testLiveOpenBaoE2ETestsPairedApprovalResumesAgentAndRevokesExactSlot() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let addr = env["BAO_E2E_ADDR"], let root = env["BAO_E2E_TOKEN"] else {
+            throw XCTSkip("Use scripts/integration-test-openbao.sh for the paired SSH test")
+        }
+        let base = try socketBase()
+        let mount = "jwt-phone-e2e"
+        let signer = EphemeralP256Signer(deviceName: "iphone", privateKey: P256.Signing.PrivateKey())
+        var server = listenerProfile(id: "mac")
+        server.openbao.address = addr
+        server.openbao.jwtAuth = .init(mount: mount, role: "granter", issuer: "bao-granter",
+            audience: BaoServerAdmin.defaultAudience(address: addr, namespace: "", mount: mount), subject: "phone-e2e")
+        server.openbao.tokenRoles = .init(mac: "grant-phone-e2e", t3: "grant-phone-e2e")
+        let profile = server
+        let client = try OpenBaoClient(profile: profile)
+        _ = try await BaoServerAdmin(client: client, adminToken: root).bootstrap(ServerBootstrapOptions(
+            mount: mount, role: "granter", issuer: "bao-granter", subject: "phone-e2e",
+            allowedPolicies: ["app-read"], maxHours: 2, initialPubKeys: [try signer.publicKeyPEM()]
+        ))
+        let slot = TestTaskSlot()
+        let inbox = MacTaskInbox(base: base, notify: false, resolve: { _ in profile }, signer: { _ in signer }, makeSlot: { _, _ in slot },
+            endStored: { _, issuer in await OpenBaoAgentAccess.endStored(profile: issuer, slot: slot) })
+        inbox.start()
+        defer { inbox.stop() }
+        let (service, pair, ssh) = try connect(inbox, profile: profile)
+        defer { service.stop() }
+        let agent = MacTaskClient(base: base)
+        let access = try request(profile)
+        let waiting = Task { await agent.requestAccess(access) }
+        defer { waiting.cancel() }
+        try await waitForRequests(1, inbox: inbox)
+        let list = try await ssh.agent(.init(.list, pairing: pair.id))
+        let task = try XCTUnwrap(list.tasks.first)
+        var grant = try task.validated(profile: profile, pairedProfileID: pair.profileID).grant
+        grant.target = .t3
+        let store = AgentDeviceStore(url: directory.appendingPathComponent("phone.json"))
+        try store.remember(pair, for: profile)
+        let orchestrator = GrantOrchestrator(profile: profile.focusing(remoteTarget: pair.target), signer: signer,
+            openbao: client, t3Granter: AgentDelivery(client: ssh, pairing: pair.id, task: task), via: "iphone-agent",
+            onRemoteGrantMinted: { accessor, expiry in
+                try store.record(task, profile: profile, pair: pair, accessor: accessor, expires: expiry)
+            }, onRemoteGrantRolledBack: { accessor in try? store.remove(id: task.id, accessor: accessor) })
+        let outcome: GrantOutcome
+        do {
+            outcome = try await orchestrator.execute(grant)
+        } catch {
+            XCTFail("Paired delivery failed (\(type(of: error))), state \(inbox.task(task.id)?.state.rawValue ?? "missing")")
+            return
+        }
+        XCTAssertNotNil(outcome.expiresAt)
+        guard case .ready = await waiting.value else { return XCTFail("Agent did not resume") }
+        await agent.finishReview(delivered: true)
+        let token = try XCTUnwrap(slot.readGrant())
+        let info = try await client.lookupSelf(token: token)
+        try task.verify(info, profile: profile, destination: "remote")
+        XCTAssertLessThanOrEqual(info.ttlSeconds, 900)
+        XCTAssertTrue(info.scope.contains("MINUTES=15"))
+        let journal = try String(contentsOf: base.appendingPathComponent("agent-tasks.json"), encoding: .utf8)
+        XCTAssertFalse(journal.contains(token))
+        XCTAssertEqual(try store.receipts(for: profile).map(\.id), [task.id])
+        do {
+            _ = try await ssh.agent(.init(.install, pairing: pair.id, id: task.id, token: token))
+            XCTFail("Replayed delivery accepted")
+        } catch {}
+        let ended = try await ssh.agent(.init(.end, pairing: pair.id, id: task.id))
+        XCTAssertEqual(ended.updated?.state, .revoked)
+        let result = await agent.endAccess(id: task.id)
+        XCTAssertEqual(result, .revoked)
+        XCTAssertNil(try slot.readGrant())
+        do {
+            _ = try await client.lookupSelf(token: token)
+            XCTFail("A revoked task token still worked")
+        } catch OpenBaoError.httpError(let code, _) {
+            // A permission-only 403 after acknowledged revocation proves rejection here.
+            // During recovery an unexplained 403 must still be treated as ambiguous.
+            XCTAssertEqual(code, 403)
+        }
+
+        // A second task uses the menu approval path. Disconnect the owner without an explicit end call.
+        let local = try request(profile, minutes: 30)
+        let resumed = Task { await agent.requestAccess(local) }
+        defer { resumed.cancel() }
+        try await waitForRequests(1, inbox: inbox)
+        await inbox.approve(local.id)
+        guard case .ready = await resumed.value else { return XCTFail("Local menu approval did not resume") }
+        await agent.finishReview(delivered: true)
+        let localToken = try XCTUnwrap(slot.readGrant())
+        let localInfo = try await client.lookupSelf(token: localToken)
+        try AgentTask(request: local).verify(localInfo, profile: profile, destination: "local")
+        let unresolved = await agent.close()
+        XCTAssertTrue(unresolved.isEmpty)
+        XCTAssertNil(try slot.readGrant())
+        XCTAssertEqual(inbox.task(local.id)?.state, .revoked)
     }
 }
 #endif

@@ -1,4 +1,5 @@
 #if os(macOS)
+import BaoBuddyCore
 import BaoBuddySSH
 import Foundation
 import OSLog
@@ -10,6 +11,7 @@ private let listenerLogger = Logger(subsystem: "com.northcutt.BaoBuddy.Helper", 
 /// it reconciles when `receive-setup --listener` posts `ReceiveListener.changedNotification`.
 @MainActor
 final class ReceiveListenerService {
+    private let inbox: MacTaskInbox?
     private let base: URL
     private let loadHostKey: () throws -> SSHHostKey
     private let runner: any ListenerProcessRunner
@@ -20,11 +22,13 @@ final class ReceiveListenerService {
 
     init(
         base: URL = ReceiverPaths.defaultBase,
+        inbox: MacTaskInbox? = nil,
         loadHostKey: @escaping () throws -> SSHHostKey = { try SSHHostKeyStore().loadOrCreate().key },
         runner: any ListenerProcessRunner = PosixListenerProcessRunner(),
         // "::" accepts IPv4 too; "0.0.0.0" is the fallback where IPv6 is off.
         bindHosts: [String] = ["::", "0.0.0.0"]
     ) {
+        self.inbox = inbox
         self.base = base
         self.loadHostKey = loadHostKey
         self.runner = runner
@@ -96,16 +100,31 @@ final class ReceiveListenerService {
             baseEnvironment: ProcessInfo.processInfo.environment,
             runner: runner
         )
-        let configURL = file.url
+        let inbox = self.inbox
         var lastError = ""
         for host in bindHosts {
             let candidate = SSHExecServer(
                 hostKey: key,
                 host: host,
                 port: config.port,
-                authorize: { ListenerConfigFile(url: configURL).authorize($0) },
-                handler: { profileID, command, stdin in
-                    await handler.handle(profileID: profileID, command: command, stdin: stdin)
+                authorize: { key in file.authorize(key) == nil ? nil : key },
+                handler: { key, command, stdin in
+                    let refused = SSHExecServer.Output(stderr: Data("Request refused.".utf8), exitStatus: 1)
+                    guard let entry = try? file.read().entry(for: key) else { return refused }
+                    if command == "agent-v1" {
+                        guard let inbox, let pairing = entry.pairing, stdin.count <= 16_384,
+                              let message = try? JSONDecoder().decode(AgentPhoneCommand.self, from: stdin) else { return refused }
+                        do {
+                            let reply = try await inbox.phone(message, pairing: pairing) {
+                                (try? file.read().entry(for: key)?.pairing) == pairing
+                            }
+                            let payload = try JSONEncoder().encode(reply)
+                            guard payload.count <= T3GranterError.maxCommandOutputBytes else { return refused }
+                            return SSHExecServer.Output(stdout: payload, exitStatus: 0)
+                        } catch { return refused }
+                    }
+                    guard !entry.tasksOnly else { return refused }
+                    return await handler.handle(profileID: entry.profileID, command: command, stdin: stdin)
                 },
                 log: { listenerLogger.notice("\($0, privacy: .public)") }
             )

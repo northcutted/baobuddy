@@ -162,14 +162,14 @@ struct ApprovalSheetView: View {
                     BaoAdaptiveStack(spacing: 14) {
                         BaoBuddyEmblem(tint: accent, size: 48)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(elevated ? "Elevated Grant" : "Standard Grant")
+                            Text(request.agency != nil ? "Agency request" : (elevated ? "Elevated Grant" : "Standard Grant"))
                                 .font(.headline)
                             Text(profile.displayName)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text("\(request.hours) hours", comment: "The grant's duration. %lld is a number of hours.")
+                        Text(request.durationText)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(accent)
                     }
@@ -183,6 +183,14 @@ struct ApprovalSheetView: View {
                         .font(.footnote)
                         .foregroundStyle(BaoTheme.elevated)
                     }
+                }
+
+                if let agency = request.agency {
+                    AgencyWorkspaceDetails(workspace: agency.workspace, write: agency.write,
+                                           reason: agency.reason, requestID: agency.requestID,
+                                           receiver: profile.t3Granter.sshDestination,
+                                           issuer: profile.openbao.normalizedBaseEndpoint,
+                                           policies: request.openBaoPolicies(profile: profile), practice: false)
                 }
 
                 // Scope breakdown
@@ -296,13 +304,13 @@ struct ApprovalSheetView: View {
                         .padding(.vertical, 2)
                     }
 
-                    if !request.why.isEmpty {
+                    if request.agency == nil, !request.why.isEmpty {
                         LabeledContent("Reason", value: request.why)
                     }
                 }
 
                 // Active workloads on remote target
-                if profile.hasRemoteTarget && request.target == .t3 {
+                if request.agency == nil, profile.hasRemoteTarget && request.target == .t3 {
                     Section("Active Workloads on \(profile.targetDisplayName)") {
                         if model.isCheckingTasks {
                             HStack(spacing: 10) {
@@ -366,7 +374,7 @@ struct ApprovalSheetView: View {
             .toolbarBackground(Color(.systemGroupedBackground), for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    Button(request.agency == nil ? "Cancel" : "Close") {
                         model.dismissApproval()
                     }
                     .disabled(model.isApproving)

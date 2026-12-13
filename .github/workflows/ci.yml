@@ -219,16 +219,22 @@ jobs:
     # layout tests actually execute. Xcode and the iOS runtime come from .github/ios-release.json.
     name: iOS App & Layout Tests (${{ matrix.device }})
     runs-on: xcode-27
-    # The UI suite with the accessibility audits takes about 65 minutes on iPad.
-    timeout-minutes: 90
+    # Keep the full test budget and leave time to upload a failing result bundle.
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
         include:
           - device: iPhone
             type: iPhone-18-Pro
+          # The iPad suite can exceed 90 minutes in one job. Run the audit class
+          # separately and keep every other test, including new ones, in the first job.
           - device: iPad
             type: iPad-Pro-13-inch-M5-12GB
+            audit_filter: skip-testing
+          - device: iPad-accessibility
+            type: iPad-Pro-13-inch-M5-12GB
+            audit_filter: only-testing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -249,9 +255,16 @@ jobs:
           } >> "$GITHUB_ENV"
           xcrun simctl bootstatus "$id" -b
       - name: Run unit and UI tests
+        timeout-minutes: 90
+        env:
+          AUDIT_FILTER: ${{ matrix.audit_filter }}
         run: |
           mkdir -p build/test-results
-          xcodebuild test -project BaoBuddy.xcodeproj -scheme BaoBuddy \
+          filters=()
+          if [[ -n "$AUDIT_FILTER" ]]; then
+            filters=("-${AUDIT_FILTER}:BaoBuddyUITests/AccessibilityAuditTests")
+          fi
+          xcodebuild test -project BaoBuddy.xcodeproj -scheme BaoBuddy "${filters[@]}" \
             -destination "platform=iOS Simulator,id=$CI_SIMULATOR" \
             -parallel-testing-enabled NO -onlyUsePackageVersionsFromResolvedFile \
             -resultBundlePath build/test-results/tests.xcresult CODE_SIGNING_ALLOWED=NO

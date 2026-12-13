@@ -2809,6 +2809,210 @@
         }
       }
     },
+    "Check staging backup health" : {
+      "comment" : "Reason for a simulated workspace read request.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التحقق من سلامة النسخ الاحتياطية في بيئة الاختبار"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status der Backups in der Staging-Umgebung prüfen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprobar el estado de las copias de seguridad de staging"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificar el estado de las copias de seguridad de staging"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifier l’état des sauvegardes de préproduction"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controlla lo stato dei backup di staging"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステージング環境のバックアップを点検"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스테이징 백업 상태 점검"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controleer de status van de back-ups in de stagingomgeving"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprawdź stan kopii zapasowych środowiska przedprodukcyjnego"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificar a integridade dos backups de homologação"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificar o estado das cópias de segurança de pré-produção"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrollera status för säkerhetskopior i stagingmiljön"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hazırlık ortamındaki yedeklerin durumunu kontrol et"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查预发布环境的备份状况"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查預備環境的備份狀況"
+          }
+        }
+      }
+    },
+    "Check the issuer and profile settings, or import a new profile from your administrator." : {
+      "comment" : "Invalid Agency profile.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحقّق من جهة الإصدار وإعدادات ملف التعريف، أو استورد ملفًا جديدًا من المسؤول."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfe den Aussteller und die Profileinstellungen oder importiere ein neues Profil von deinem Admin."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa los ajustes del emisor y del perfil o importa un perfil nuevo facilitado por tu administrador."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa la configuración del emisor y del perfil o importa un perfil nuevo de tu administrador."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifiez les réglages de l’émetteur et du profil ou importez un nouveau profil fourni par votre administrateur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica le impostazioni dell’emittente e del profilo o importa un nuovo profilo fornito dall’amministratore."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "発行元とプロファイルの設定を確認するか、管理者から新しいプロファイルを入手して読み込んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "발급자와 프로필 설정을 확인하거나 관리자에게 새 프로필을 받아 가져오세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controleer de uitgever en de profielinstellingen of importeer een nieuw profiel van je beheerder."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprawdź wystawcę i ustawienia profilu lub zaimportuj nowy profil od administratora."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confira os ajustes do emissor e do perfil ou importe um novo perfil fornecido pelo administrador."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifique as definições do emissor e do perfil ou importe um novo perfil fornecido pelo administrador."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrollera utfärdaren och profilinställningarna eller importera en ny profil från administratören."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yetki veren sunucuyu ve profil ayarlarını kontrol edin veya yöneticinizden yeni bir profil alıp içe aktarın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查签发方和配置文件设置，或导入管理员提供的新配置文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查簽發者和設定檔的設定，或匯入管理員提供的新設定檔。"
+          }
+        }
+      }
+    },
     "Clusters" : {
       "comment" : "Demo mode: name of a group of sample OpenBao policies.",
       "extractionState" : "manual",
@@ -6075,6 +6279,210 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "HOURS 必須介於 1 到 %lld 之間"
+          }
+        }
+      }
+    },
+    "Import the Agency profile supplied by your administrator in Servers." : {
+      "comment" : "How to configure Agency.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استورد ملف تعريف Agency الذي وفّره المسؤول في «الخوادم»."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importiere unter „Server“ das Agency-Profil, das du von deinem Admin erhalten hast."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En Servidores, importa el perfil de Agency que te ha facilitado tu administrador."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En Servidores, importa el perfil de Agency que te proporcionó tu administrador."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans Serveurs, importez le profil Agency fourni par votre administrateur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Server, importa il profilo Agency fornito dall’amministratore."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「サーバ」で管理者から受け取った Agency プロファイルを読み込んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘서버’에서 관리자가 제공한 Agency 프로필을 가져오세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importeer onder ‘Servers’ het Agency-profiel dat je van je beheerder hebt gekregen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W sekcji Serwery zaimportuj profil Agency otrzymany od administratora."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Em Servidores, importe o perfil do Agency fornecido pelo administrador."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Em Servidores, importe o perfil do Agency fornecido pelo administrador."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importera Agency-profilen från administratören under Servrar."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yöneticinizin sağladığı Agency profilini Sunucular bölümünden içe aktarın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“服务器”中导入管理员提供的 Agency 配置文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在「伺服器」中匯入管理員提供的 Agency 設定檔。"
+          }
+        }
+      }
+    },
+    "Import the policy mapping generated for this Agency site. Custom policy catalogs are unsupported." : {
+      "comment" : "Incompatible policy configuration.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استورد تعيين السياسات الذي أُنشئ لموقع Agency هذا. لا تتوفر إمكانية استخدام كتالوجات سياسات مخصصة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importiere die für diese Agency-Installation erstellte Richtlinienzuordnung. Eigene Richtlinienkataloge werden nicht unterstützt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importa la asignación de políticas generada para este sitio de Agency. No se admiten catálogos de políticas personalizados."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importa la asignación de políticas generada para este sitio de Agency. No se admiten catálogos de políticas personalizados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importez la correspondance des politiques générée pour ce site Agency. Les catalogues de politiques personnalisés ne sont pas pris en charge."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importa la mappatura delle policy generata per questo sito Agency. I cataloghi di policy personalizzati non sono supportati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Agency サイト用に生成されたポリシーの対応表を読み込んでください。独自のポリシーカタログには対応していません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Agency 사이트용으로 생성된 정책 매핑을 가져오세요. 사용자 지정 정책 카탈로그는 지원하지 않습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importeer de policytoewijzing die voor deze Agency-installatie is gemaakt. Aangepaste policycatalogi worden niet ondersteund."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaimportuj mapowanie polityk wygenerowane dla tej instalacji Agency. Niestandardowe katalogi polityk nie są obsługiwane."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importe o mapeamento de políticas gerado para este site do Agency. Não há suporte a catálogos de políticas personalizados."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importe o mapeamento de políticas gerado para este site do Agency. Não são suportados catálogos de políticas personalizados."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importera den policymappning som skapats för den här Agency-installationen. Anpassade policykataloger stöds inte."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Agency kurulumu için oluşturulan ilke eşlemesini içe aktarın. Özel ilke katalogları desteklenmez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入为此 Agency 站点生成的策略映射。不支持自定义策略目录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯入為此 Agency 網站產生的政策對應。不支援自訂政策目錄。"
           }
         }
       }
@@ -10189,6 +10597,108 @@
         }
       }
     },
+    "Register your approval and SSH keys. Then open a request from Grants in Agency Ops and verify the request ID." : {
+      "comment" : "Steps following local validation of an Agency profile.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سجّل مفتاح الموافقة ومفتاح SSH. ثم افتح طلبًا من Grants في Agency Ops وتحقّق من معرّف الطلب."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registriere deinen Genehmigungs- und deinen SSH-Schlüssel. Öffne dann in Agency Ops unter „Grants“ eine Anfrage und prüfe die Anfrage-ID."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registra tus claves de aprobación y SSH. Después, abre una solicitud desde «Grants» en Agency Ops y comprueba su ID."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registra tus claves de aprobación y SSH. Luego, abre una solicitud desde “Grants” en Agency Ops y verifica su ID."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrez vos clés d’approbation et SSH. Dans Agency Ops, ouvrez ensuite une demande depuis « Grants » et vérifiez son identifiant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registra la chiave di approvazione e quella SSH. Poi apri una richiesta da «Grants» in Agency Ops e verificane l’ID."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認用の鍵と SSH 鍵を登録し、Agency Ops の「グラント」からリクエストを開いてリクエスト ID を照合してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인 키와 SSH 키를 등록하세요. 그런 다음 Agency Ops의 ‘접근 권한’에서 요청을 열고 요청 ID를 대조하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registreer je goedkeuringssleutel en je SSH-sleutel. Open daarna een verzoek onder ‘Grants’ in Agency Ops en controleer de verzoek-ID."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zarejestruj klucz zatwierdzania i klucz SSH. Następnie otwórz prośbę w sekcji Grants w Agency Ops i sprawdź jej ID."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registre suas chaves de aprovação e SSH. Depois, abra uma solicitação em “Grants” no Agency Ops e confira o ID."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registe as chaves de aprovação e SSH. Depois, abra um pedido em «Grants» no Agency Ops e verifique o respetivo ID."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registrera din godkännandenyckel och din SSH-nyckel. Öppna sedan en förfrågan under Grants i Agency Ops och kontrollera förfrågans ID."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onay anahtarınızı ve SSH anahtarınızı kaydedin. Ardından Agency Ops’ta Grants bölümünden bir istek açıp istek kimliğini doğrulayın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "注册批准密钥和 SSH 密钥。然后在 Agency Ops 的“授权”中打开请求，核对请求 ID。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "註冊核准金鑰和 SSH 金鑰。接著從 Agency Ops 的「授權」開啟要求，並核對要求 ID。"
+          }
+        }
+      }
+    },
     "Remote Target" : {
       "comment" : "Fallback name for a remote SSH host that has no name or address.",
       "extractionState" : "manual",
@@ -11119,108 +11629,6 @@
         }
       }
     },
-    "Secrets for the staging database" : {
-      "comment" : "Demo mode: description of a sample OpenBao policy.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أسرار قاعدة بيانات التجهيز"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Secrets für die Staging-Datenbank"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Secretos de la base de datos de staging"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Secretos de la base de datos de staging"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Secrets de la base de données de préproduction"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Segreti per il database di staging"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ステージングデータベース用のシークレット"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "스테이징 데이터베이스용 시크릿"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geheimen voor de stagingdatabase"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sekrety testowej bazy danych"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Segredos do banco de dados de homologação"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Segredos da base de dados de pré-produção"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hemligheter för stagingdatabasen"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hazırlık veritabanı için gizli bilgiler"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "预发布数据库的机密"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "預備環境資料庫的機密"
-          }
-        }
-      }
-    },
     "SSH (role %@): %@" : {
       "comment" : "Grant scope. %1$@ is the OpenBao SSH signing role name; %2$@ is a comma-separated list of SSH logins.",
       "extractionState" : "manual",
@@ -12055,6 +12463,108 @@
         }
       }
     },
+    "Secrets for the staging database" : {
+      "comment" : "Demo mode: description of a sample OpenBao policy.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أسرار قاعدة بيانات التجهيز"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secrets für die Staging-Datenbank"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secretos de la base de datos de staging"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secretos de la base de datos de staging"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secrets de la base de données de préproduction"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segreti per il database di staging"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステージングデータベース用のシークレット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스테이징 데이터베이스용 시크릿"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geheimen voor de stagingdatabase"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sekrety testowej bazy danych"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segredos do banco de dados de homologação"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segredos da base de dados de pré-produção"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hemligheter för stagingdatabasen"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hazırlık veritabanı için gizli bilgiler"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预发布数据库的机密"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預備環境資料庫的機密"
+          }
+        }
+      }
+    },
     "Secure Enclave signing failed: %@" : {
       "comment" : "Error. %@ is a system error message.",
       "extractionState" : "manual",
@@ -12255,6 +12765,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請至少選擇一個 OpenBao 政策"
+          }
+        }
+      }
+    },
+    "Select the Agency server you want to check." : {
+      "comment" : "Multiple Agency profiles.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختر خادم Agency الذي تريد التحقّق منه."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle den Agency-Server aus, den du prüfen möchtest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selecciona el servidor de Agency que quieres comprobar."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selecciona el servidor de Agency que quieres verificar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sélectionnez le serveur Agency à vérifier."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seleziona il server Agency da controllare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認する Agency サーバを選択してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확인할 Agency 서버를 선택하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kies de Agency-server die je wilt controleren."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz serwer Agency, który chcesz sprawdzić."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selecione o servidor do Agency que você quer verificar."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selecione o servidor do Agency que pretende verificar."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Välj den Agency-server du vill kontrollera."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrol etmek istediğiniz Agency sunucusunu seçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择要检查的 Agency 服务器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選取要檢查的 Agency 伺服器。"
           }
         }
       }
@@ -12571,6 +13183,108 @@
         }
       }
     },
+    "Several saved profiles match this name or ID. Give each server a unique name and ID." : {
+      "comment" : "Ambiguous Agency profile.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "توجد عدة ملفات تعريف محفوظة بهذا الاسم أو المعرّف. أعطِ كل خادم اسمًا ومعرّفًا فريدين."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mehrere gespeicherte Profile stimmen mit diesem Namen oder dieser ID überein. Gib jedem Server einen eindeutigen Namen und eine eindeutige ID."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varios perfiles guardados coinciden con este nombre o ID. Asigna a cada servidor un nombre y un ID únicos."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varios perfiles guardados coinciden con este nombre o ID. Asigna a cada servidor un nombre y un ID únicos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plusieurs profils enregistrés ont ce nom ou cet identifiant. Attribuez à chaque serveur un nom et un identifiant uniques."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Più profili salvati hanno questo nome o ID. Assegna a ogni server un nome e un ID univoci."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この名前または ID に一致する保存済みプロファイルが複数あります。サーバごとに異なる名前と ID を設定してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 이름이나 ID와 일치하는 저장된 프로필이 여러 개입니다. 서버마다 고유한 이름과 ID를 지정하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meerdere bewaarde profielen hebben deze naam of ID. Geef elke server een unieke naam en ID."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilka zachowanych profili pasuje do tej nazwy lub tego ID. Nadaj każdemu serwerowi unikatową nazwę i unikatowe ID."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vários perfis salvos têm esse nome ou ID. Atribua a cada servidor um nome e um ID exclusivos."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Há vários perfis guardados com este nome ou ID. Atribua a cada servidor um nome e um ID únicos."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flera sparade profiler matchar namnet eller ID:t. Ge varje server ett unikt namn och ett unikt ID."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birden fazla kayıtlı profil bu adla veya kimlikle eşleşiyor. Her sunucuya benzersiz bir ad ve kimlik verin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "多份已存储的配置文件与此名称或 ID 匹配。请为每台服务器指定唯一的名称和 ID。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "多份已儲存的設定檔符合此名稱或 ID。請為每部伺服器指定獨有的名稱和 ID。"
+          }
+        }
+      }
+    },
     "Short-Lived PKI Certificate" : {
       "comment" : "Name of a built-in credential extension template (an example that mints extra credentials with a grant). AWS STS, PKI and GitHub App are product/technical names.",
       "extractionState" : "manual",
@@ -12877,108 +13591,6 @@
         }
       }
     },
-    "Staging check" : {
-      "comment" : "Demo mode: name of a sample bundle, a pre-written grant scope.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "فحص التجهيز"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Staging-Prüfung"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Revisión de staging"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Revisión de staging"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vérification de préproduction"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Controllo staging"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ステージング確認"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "스테이징 점검"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stagingcontrole"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kontrola środowiska testowego"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verificação de homologação"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verificação de pré-produção"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stagingkontroll"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hazırlık denetimi"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "预发布检查"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "預備環境檢查"
-          }
-        }
-      }
-    },
     "Staging Database" : {
       "comment" : "Demo mode: display name of a sample OpenBao policy.",
       "extractionState" : "manual",
@@ -13077,6 +13689,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "預備環境資料庫"
+          }
+        }
+      }
+    },
+    "Staging check" : {
+      "comment" : "Demo mode: name of a sample bundle, a pre-written grant scope.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فحص التجهيز"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Staging-Prüfung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisión de staging"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisión de staging"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérification de préproduction"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controllo staging"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステージング確認"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스테이징 점검"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stagingcontrole"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrola środowiska testowego"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificação de homologação"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificação de pré-produção"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stagingkontroll"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hazırlık denetimi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预发布检查"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預備環境檢查"
           }
         }
       }
@@ -13587,6 +14301,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "遙測端點"
+          }
+        }
+      }
+    },
+    "The Agency request or its saved profile changed. Review a fresh link from Agency Ops." : {
+      "comment" : "Agency review validation error",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تغيّر طلب Agency أو ملف التعريف المحفوظ المرتبط به. راجع رابطًا جديدًا من Agency Ops."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Agency-Anfrage oder das gespeicherte Profil hat sich geändert. Öffne zur Prüfung einen neuen Link aus Agency Ops."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La solicitud de Agency o su perfil guardado han cambiado. Abre un enlace nuevo desde Agency Ops para revisar la solicitud."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La solicitud de Agency o su perfil guardado cambió. Abre un nuevo enlace desde Agency Ops para revisar la solicitud."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La demande Agency ou son profil enregistré a changé. Ouvrez un nouveau lien depuis Agency Ops pour la vérifier."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La richiesta Agency o il profilo salvato è cambiato. Apri un nuovo link da Agency Ops e verifica i dati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agency リクエストまたは保存済みプロファイルが変更されました。Agency Ops から新しいリンクを開いて確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agency 요청 또는 저장된 프로필이 변경되었습니다. Agency Ops에서 새 링크를 열어 검토하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het Agency-verzoek of het bijbehorende bewaarde profiel is gewijzigd. Beoordeel het verzoek via een nieuwe link uit Agency Ops."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prośba z Agency lub jej zachowany profil uległy zmianie. Sprawdź nowe łącze z Agency Ops."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A solicitação do Agency ou o perfil salvo mudou. Abra um novo link no Agency Ops para analisar a solicitação."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O pedido do Agency ou o respetivo perfil guardado mudou. Abra uma nova ligação no Agency Ops para analisar o pedido."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agency-förfrågan eller dess sparade profil har ändrats. Granska en ny länk från Agency Ops."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agency isteği veya kayıtlı profili değişti. Agency Ops’tan yeni bir bağlantı açıp inceleyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agency 请求或其已存储的配置文件已更改。请从 Agency Ops 打开新链接进行检查。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agency 要求或其已儲存的設定檔已變更。請從 Agency Ops 開啟新連結進行檢閱。"
           }
         }
       }
@@ -14613,6 +15429,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目標必須為 local 或 remote，而非 '%@'"
+          }
+        }
+      }
+    },
+    "This Agency request is incomplete or has changed. Open a fresh request from Agency Ops." : {
+      "comment" : "Agency review validation error",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "طلب Agency هذا غير مكتمل أو تغيّر. افتح طلبًا جديدًا من Agency Ops."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Agency-Anfrage ist unvollständig oder wurde geändert. Öffne eine neue Anfrage aus Agency Ops."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta solicitud de Agency está incompleta o ha cambiado. Abre una solicitud nueva desde Agency Ops."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta solicitud de Agency está incompleta o cambió. Abre una nueva solicitud desde Agency Ops."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette demande Agency est incomplète ou a changé. Ouvrez une nouvelle demande depuis Agency Ops."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa richiesta Agency è incompleta o è cambiata. Apri una nuova richiesta da Agency Ops."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Agency リクエストは不完全か、変更されています。Agency Ops から新しいリクエストを開いてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Agency 요청은 불완전하거나 변경되었습니다. Agency Ops에서 새 요청을 여세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit Agency-verzoek is onvolledig of gewijzigd. Open een nieuw verzoek vanuit Agency Ops."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta prośba z Agency jest niekompletna lub uległa zmianie. Otwórz nową prośbę z Agency Ops."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta solicitação do Agency está incompleta ou mudou. Abra uma nova solicitação no Agency Ops."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este pedido do Agency está incompleto ou foi alterado. Abra um novo pedido no Agency Ops."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här Agency-förfrågan är ofullständig eller har ändrats. Öppna en ny förfrågan från Agency Ops."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Agency isteği eksik veya değişmiş. Agency Ops’tan yeni bir istek açın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Agency 请求不完整或已更改。请从 Agency Ops 打开新请求。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Agency 要求不完整或已變更。請從 Agency Ops 開啟新要求。"
           }
         }
       }
@@ -16479,6 +17397,312 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不支援的設定檔版本 %lld（應為 1）"
+          }
+        }
+      }
+    },
+    "Update a staging backup schedule" : {
+      "comment" : "Reason for a simulated workspace write request.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحديث جدول النسخ الاحتياطي في بيئة الاختبار"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backup-Zeitplan für die Staging-Umgebung ändern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar el horario de las copias de seguridad de staging"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizar la programación de las copias de seguridad de staging"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier le calendrier des sauvegardes de préproduction"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifica la pianificazione dei backup di staging"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステージング環境のバックアップスケジュールを更新"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스테이징 백업 일정 업데이트"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wijzig het back-upschema voor de stagingomgeving"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmień harmonogram kopii zapasowych środowiska przedprodukcyjnego"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualizar o agendamento de backups de homologação"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alterar o horário das cópias de segurança de pré-produção"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ändra schemat för säkerhetskopiering i stagingmiljön"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hazırlık ortamının yedekleme zamanlamasını güncelle"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新预发布环境的备份计划"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新預備環境的備份排程"
+          }
+        }
+      }
+    },
+    "Use a saved Agency profile with one pinned SSH receiver and matching read and write policies. Policy catalogs are unsupported." : {
+      "comment" : "Agency review validation error",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استخدم ملف تعريف Agency محفوظًا بمستقبِل SSH واحد مثبّت المفتاح وسياسات قراءة وكتابة مطابقة. كتالوجات السياسات غير مدعومة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwende ein gespeichertes Agency-Profil mit genau einem SSH-Empfänger mit fest hinterlegtem Hostschlüssel und passenden Lese- und Schreibrichtlinien. Richtlinienkataloge werden nicht unterstützt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa un perfil guardado de Agency con un solo receptor SSH cuya clave de host esté fijada y con las políticas de lectura y escritura correspondientes. No se admiten catálogos de políticas."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa un perfil guardado de Agency con un solo receptor SSH cuya clave de host esté fijada y con las políticas de lectura y escritura correspondientes. No se admiten catálogos de políticas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisez un profil Agency enregistré avec un seul récepteur SSH dont la clé est épinglée et des politiques de lecture et d’écriture correspondantes. Les catalogues de politiques ne sont pas pris en charge."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa un profilo Agency salvato con un solo ricevitore SSH con chiave host fissata e policy di lettura e scrittura corrispondenti. I cataloghi di policy non sono supportati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト鍵を固定した SSH 受信先が 1 つあり、読み取りと書き込みのポリシーが一致する保存済みの Agency プロファイルを使用してください。ポリシーカタログには対応していません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호스트 키가 고정된 SSH 수신 대상이 하나이고 읽기 및 쓰기 정책이 일치하는 저장된 Agency 프로필을 사용하세요. 정책 카탈로그는 지원하지 않습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gebruik een bewaard Agency-profiel met één SSH-ontvanger met een vastgelegde hostsleutel en overeenkomende lees- en schrijfpolicy’s. Policycatalogi worden niet ondersteund."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyj zachowanego profilu Agency z jednym odbiornikiem SSH z przypiętym kluczem hosta i zgodnymi politykami odczytu i zapisu. Katalogi polityk nie są obsługiwane."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use um perfil salvo do Agency com um único receptor SSH com chave de host fixada e as políticas de leitura e gravação correspondentes. Não há suporte a catálogos de políticas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use um perfil guardado do Agency com um único recetor SSH com chave de anfitrião fixada e as políticas de leitura e escrita correspondentes. Não são suportados catálogos de políticas."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Använd en sparad Agency-profil med en enda SSH-mottagare med fastställd värdnyckel och matchande läs- och skrivpolicyer. Policykataloger stöds inte."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ana bilgisayar anahtarı sabitlenmiş tek bir SSH alıcısı ve eşleşen okuma ve yazma ilkeleri olan kayıtlı bir Agency profili kullanın. İlke katalogları desteklenmez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请使用已存储的 Agency 配置文件。该文件必须仅有一个固定主机密钥的 SSH 接收端，且读取和写入策略须匹配。不支持策略目录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請使用已儲存的 Agency 設定檔。該設定檔必須僅有一個已固定主機金鑰的 SSH 接收端，且讀取和寫入政策須相符。不支援政策目錄。"
+          }
+        }
+      }
+    },
+    "Use one SSH receiver and verify its host key with your administrator before saving it." : {
+      "comment" : "Missing receiver or pinned host key.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استخدم مستقبِل SSH واحدًا وتحقّق من مفتاح المضيف مع المسؤول قبل الحفظ."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwende genau einen SSH-Empfänger. Gleiche seinen Hostschlüssel vor dem Sichern mit deinem Admin ab."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa un solo receptor SSH y verifica su clave de host con tu administrador antes de guardarlo."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa un solo receptor SSH y verifica su clave de host con tu administrador antes de guardarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisez un seul récepteur SSH et vérifiez sa clé d’hôte auprès de votre administrateur avant de l’enregistrer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa un solo ricevitore SSH e verifica la sua chiave host con l’amministratore prima di salvarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 受信先は 1 つにし、保存前に管理者とホスト鍵を照合してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SSH 수신 대상은 하나만 사용하고 저장하기 전에 관리자와 호스트 키를 대조하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gebruik één SSH-ontvanger en controleer de hostsleutel samen met je beheerder voordat je de ontvanger bewaart."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Używaj tylko jednego odbiornika SSH. Przed zapisaniem zweryfikuj z administratorem klucz hosta odbiornika."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use apenas um receptor SSH e verifique a chave de host com o administrador antes de salvá-lo."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use um único recetor SSH e confirme a respetiva chave de anfitrião com o administrador antes de o guardar."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Använd en enda SSH-mottagare och kontrollera värdnyckeln med administratören innan du sparar."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tek bir SSH alıcısı kullanın. Kaydetmeden önce ana bilgisayar anahtarını yöneticinizle doğrulayın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅使用一个 SSH 接收端，存储前请与管理员核对主机密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅使用一個 SSH 接收端，儲存前請先與管理員核對主機金鑰。"
           }
         }
       }

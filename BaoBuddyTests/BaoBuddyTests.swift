@@ -1,8 +1,8 @@
+@testable import BaoBuddy
 import BaoBuddyCore
 import BaoBuddySSH
 import CryptoKit
 import XCTest
-@testable import BaoBuddy
 
 final class BaoBuddyTests: XCTestCase {
     func testGrantRequestCanonicalRoundTrip() throws {
@@ -49,6 +49,127 @@ final class BaoBuddyTests: XCTestCase {
                 githubAppItem: ""
             )
         )
+    }
+
+    private func agencyProfile() -> BaoProfile {
+        var agency = profile(id: "receiver", name: "Agency")
+        agency.openbao.grantPolicies = []
+        agency.openbao.policies = .init(read: "lab-read", write: "lab-write")
+        agency.remoteTargets = [.init(name: "Ops", host: "ops.example", hostKey: "ssh-ed25519 fixture")]
+        return agency
+    }
+
+    func testAgencyPracticeOnlyAcceptsItsCurrentRequest() {
+        var sample = AgencyPractice()
+        XCTAssertEqual(sample.policies, ["lab-read"])
+        sample.end()
+        XCTAssertEqual(sample.stage, .waiting)
+        sample.decide(review: sample.id, approve: true)
+        sample.decide(review: sample.id, approve: false)
+        XCTAssertEqual(sample.stage, .active)
+        sample.end()
+        sample.decide(review: sample.id, approve: true)
+        XCTAssertEqual(sample.stage, .ended)
+        var next = AgencyPractice(write: true)
+        XCTAssertEqual(next.policies, ["lab-read", "lab-write"])
+        next.decide(review: sample.id, approve: true)
+        XCTAssertEqual(next.stage, .waiting)
+        next.decide(review: next.id, approve: false)
+        next.end()
+        next.decide(review: next.id, approve: true)
+        XCTAssertEqual(next.stage, .denied)
+    }
+
+    func testAgencySetupFlagsAmbiguousProfilesUnpinnedTargetsAndPolicyMismatches() {
+        var site = agencyProfile()
+        let inspect = AgencyProfileReadiness.inspect
+        XCTAssertEqual(inspect([], nil), .missing)
+        XCTAssertEqual(inspect([site], nil), .configured(site, write: true))
+        XCTAssertEqual(inspect([site, profile(id: "agency", name: "Other")], nil), .ambiguous)
+        var invalid = site
+        invalid.remoteTargets[0].hostKey = ""
+        XCTAssertEqual(inspect([invalid], nil), .invalidReceiver)
+        invalid.remoteTargets = site.remoteTargets + site.remoteTargets
+        XCTAssertEqual(inspect([invalid], nil), .invalidReceiver)
+        site.openbao.policies = .init(read: "site-read", write: "site-write")
+        XCTAssertEqual(inspect([site], nil), .invalidPolicies)
+        site.name = "Agency-staging"
+        site.id = "staging"
+        XCTAssertEqual(inspect([site], nil), .configured(site, write: true))
+        site.openbao.policies.write = ""
+        XCTAssertEqual(inspect([site], nil), .configured(site, write: false))
+        let list = [site, agencyProfile()]
+        XCTAssertEqual(inspect(list, nil), .selectProfile)
+        XCTAssertEqual(inspect(list, site), .configured(site, write: false))
+    }
+
+    @MainActor
+    func testAgencyDemoRejectsIncomingRequestsAndRestoresSavedServers() throws {
+        let site = agencyProfile()
+        let home = profile(id: "home", name: "Home")
+        let model = AppModel(launchArguments: ["BaoBuddy", "-BaoBuddyEmptyOnboarding"])
+        model.profiles = [home, site]
+        model.activeProfileID = home.id
+        let previous = DirectTokenGrant(profile: home, token: "mock", accessor: "fixture", summary: "Test only")
+        model.directGrant = previous
+        let link = try XCTUnwrap(URL(string: "baobuddy://grant?profile=Agency&target=remote&r=HOURS%3D1%20WHY%3Dlab-ops%3A%20agency%20gr-0123456789abcdef01234567%3A%20Check%20health"))
+        model.enterDemoMode(useSoftwareSigner: true)
+        XCTAssertTrue(model.isDemoMode && model.taskInbox.demo)
+        XCTAssertNil(model.directGrant)
+        XCTAssertTrue(model.profiles.count == 1 && model.profile?.isDemoProfile == true)
+        model.handleIncomingURL(link)
+        XCTAssertNil(model.pending)
+        XCTAssertNotNil(model.errorMessage)
+        model.stageImport(site)
+        XCTAssertNil(model.pendingImportedProfile)
+        XCTAssertThrowsError(try model.upsertProfile(site))
+        model.exitDemoMode()
+        XCTAssertFalse(model.isDemoMode || model.taskInbox.demo)
+        XCTAssertEqual(model.profiles, [home, site])
+        XCTAssertEqual(model.directGrant, previous)
+        XCTAssertEqual(model.activeProfileID, home.id)
+        XCTAssertNil(model.pending)
+        model.handleIncomingURL(link)
+        XCTAssertEqual(model.pending?.profile, site)
+        model.enterDemoMode(useSoftwareSigner: true)
+        XCTAssertFalse(model.isDemoMode, "A pending live request must never transfer to practice.")
+        XCTAssertEqual(model.pending?.profile, site)
+    }
+
+    @MainActor
+    func testAgencyReviewBindsRemoteProfileAndCannotBeReplacedOrRedirected() async throws {
+        let agency = agencyProfile()
+        let home = profile(id: "home", name: "Home")
+        let model = AppModel(launchArguments: ["BaoBuddy", "-BaoBuddyEmptyOnboarding"])
+        let prefix = "baobuddy://grant?profile=Agency&target=remote&r=HOURS%3D1"
+        let suffix = "%20WHY%3Dlab-ops%3A%20agency%20gr-0123456789abcdef01234567%3A%20Check%20health"
+        for write in [false, true] {
+            model.profiles = [home, agency]
+            model.activeProfileID = home.id
+            let url = try XCTUnwrap(URL(string: prefix + (write ? "%20WRITE%3D1" : "") + suffix))
+            model.handleIncomingURL(url)
+            let pending = try XCTUnwrap(model.pending)
+            let review = try XCTUnwrap(pending.request.agency)
+            XCTAssertEqual(review.requestID, "gr-0123456789abcdef01234567")
+            XCTAssertEqual(review.reason, "Check health")
+            XCTAssertEqual(review.workspace, "lab-ops")
+            XCTAssertEqual(review.write, write)
+            XCTAssertEqual(pending.request.why, "lab-ops: agency gr-0123456789abcdef01234567: Check health")
+            XCTAssertEqual(pending.profile, agency)
+            XCTAssertEqual(model.profile, home)
+            XCTAssertNil(model.runningTasks)
+            model.handleIncomingURL(try XCTUnwrap(URL(string: "baobuddy://grant?profile=Home&target=local")))
+            XCTAssertEqual(model.pending, pending)
+            model.profiles[1].remoteTargets[0].hostKey = "ssh-ed25519 replaced"
+            await model.approvePendingGrant()
+            XCTAssertTrue(model.errorMessage?.contains("changed") == true)
+            XCTAssertNil(model.directGrant)
+            model.dismissApproval()
+            XCTAssertNil(model.pending)
+        }
+        model.handleIncomingURL(try XCTUnwrap(URL(string: (prefix + suffix).replacingOccurrences(of: "remote", with: "local"))))
+        XCTAssertNil(model.pending)
+        XCTAssertNotNil(model.errorMessage)
     }
 
     @MainActor

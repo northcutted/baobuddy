@@ -64,7 +64,45 @@ final class AccessibilityAuditTests: XCTestCase {
         auditDemoFlow(launch(largestText: true, arguments: ["-BaoBuddyDemo"]))
     }
 
+    func testAgencyReviewAtDefaultTextSize() {
+        auditAgencyFlow(launch(largestText: false, arguments: ["-BaoBuddyDemo"]))
+    }
+
+    func testAgencyReviewAtLargestTextSize() {
+        auditAgencyFlow(launch(largestText: true, arguments: ["-BaoBuddyDemo"]))
+    }
+
     // MARK: - Flows
+
+    private func auditAgencyFlow(_ app: XCUIApplication) {
+        let open = app.buttons["tryAgencyRequest"]
+        XCTAssertTrue(open.waitForExistence(timeout: 15), "The demo links to Requests.")
+        open.tap()
+        let write = app.buttons["agencySampleWrite"]
+        XCTAssertTrue(reveal(write, in: app), "The workspace example can be reached.")
+        audit("Requests, Agency practice", in: app)
+        write.tap()
+        let approve = app.buttons["agencySampleApprove"]
+        XCTAssertTrue(approve.waitForExistence(timeout: 5), "The offline Agency review opens.")
+        // On iPad the sheet leaves the dimmed Requests list and tabs visible.
+        // Check the modal's own labels directly, including the combined field rows.
+        let checkDetails = UIDevice.current.userInterfaceIdiom == .pad && !isLargestText
+        if checkDetails {
+            for label in ["Read and write", "demo-staging", "All workloads in this workspace can use this access.",
+                          "Update a staging backup schedule", "gr-123456789abcdef012345678"] {
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", label)).firstMatch.exists, label)
+            }
+        }
+        let last = app.staticTexts.matching(Self.labelContains("deny or revoke")).firstMatch
+        auditScrolling("Agency, write review", until: last, in: app)
+        if checkDetails {
+            for value in ["lab-read, lab-write", "granter@runner.example.invalid", "https://bao.example.invalid"] {
+                XCTAssertTrue(app.descendants(matching: .any).matching(Self.labelContains(value)).firstMatch.exists, value)
+            }
+        }
+        XCTAssertTrue(isRevealed(approve, in: app))
+        XCTAssertTrue(isRevealed(app.buttons["agencySampleDeny"], in: app))
+    }
 
     private func auditWelcomeFlow(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["Try Demo"].waitForExistence(timeout: 15), "Welcome opens.")
@@ -161,6 +199,10 @@ final class AccessibilityAuditTests: XCTestCase {
         auditScrolling("Settings", until: help, in: app)
 
         scrollToTop(in: app)
+        let exitDemo = app.buttons["exitDemoBanner"]
+        XCTAssertTrue(reveal(exitDemo, in: app), "Settings can leave the isolated demo.")
+        exitDemo.tap()
+        XCTAssertTrue(exitDemo.waitForNonExistence(timeout: 5))
         let addServerMenu = app.buttons["addServerMenu"]
         XCTAssertTrue(reveal(addServerMenu, in: app), "Add Server can be reached.")
         addServerMenu.tap()
@@ -353,7 +395,7 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     /// Screens presented as sheets, which on iPad float over the screen they came from.
-    private static let sheetScreens = ["Approve, ", "Recent Activity", "Server editor", "Help & About", "Guided Server Setup"]
+    private static let sheetScreens = ["Agency, write review", "Approve, ", "Recent Activity", "Server editor", "Help & About", "Guided Server Setup"]
 
     /// A text element that lies wholly in view above the pinned Review & Approve button.
     private func isWholeAbovePinnedButton(_ element: any XCUIElementSnapshot, in app: XCUIApplication) -> Bool {
@@ -430,11 +472,13 @@ final class AccessibilityAuditTests: XCTestCase {
         let list = scroller(in: app)
         let high: XCUICoordinate
         let low: XCUICoordinate
-        let approve = app.buttons["approveGrant"]
+        let sampleApprove = app.buttons["agencySampleApprove"]
+        let practice = sampleApprove.exists && sampleApprove.isHittable
+        let approve = practice ? sampleApprove : app.buttons["approveGrant"]
         if approve.exists && approve.isHittable {
-            // At AX5 the fixed approve button covers the bottom quarter of the list.
-            let details = app.collectionViews["approvalDetails"]
-            let top = app.navigationBars["Approve Grant"].frame.maxY
+            // Pinned actions cover the lower part of both reviews at AX5.
+            let details = practice ? list : app.collectionViews["approvalDetails"]
+            let top = app.navigationBars[practice ? "Agency request" : "Approve Grant"].frame.maxY
             let height = approve.frame.minY - top
             let origin = details.coordinate(withNormalizedOffset: .zero)
             let x = details.frame.width * 0.15

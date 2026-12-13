@@ -2,13 +2,29 @@
 
 **Applies to:** iPhone app
 
-This page takes you from installing the app to approving and revoking a real grant, with no Mac helper involved. You need an iPhone with iOS 18 or later that can reach your server’s HTTPS address, a Mac with Xcode to install the app, and an OpenBao or Vault server you can administer.
+You can approve and revoke a grant from an iPhone running iOS 18 or later. The phone must reach the issuer over HTTPS. You or your operator must register the phone’s public key.
 
 If you also have the Mac app, [the easy option](#if-you-also-have-a-mac) replaces steps 2 to 4.
 
+## Approve a waiting agent
+
+Open **Requests → Try a sample request** for a local walkthrough. You can approve, end access, try again and deny. The sample issues no credentials.
+
+For real requests, select **Requests → Set up a server** or choose **Agent or automation** in guided setup. Register the phone's server approval key, then [pair the Mac](../examples/agent-prompts/README.md#approve-on-a-paired-iphone) using the phone's SSH public key. Keep the Mac awake and both devices on a trusted network or VPN.
+
+Select the paired Mac, tap a waiting task, and check the server, destination, host key, reason, permissions and maximum time. The client name is self-reported. Approving signs in to the issuer, saves the task's revocation record and delivers the grant over the pinned SSH connection. The waiting agent resumes after delivery. Choose **Deny request** to refuse.
+
+An approved task has its own countdown and can be revoked independently. The Live Activity uses a short task ID in place of the supplied reason. It can lag behind a Mac-side revocation until the app refreshes. The optional local expiry warning can fire while the app is closed. New requests are checked only while the app is active and the paired Mac is selected.
+
+For [Agency workspace requests](AGENCY.md), start in Agency Ops. Check the workspace and request ID in BaoBuddy before approving. The grant applies to all workloads in that workspace. Closing the review leaves the decision in Ops.
+
 ## 1. Install the app
 
-For real grants, you need a signed build from Xcode on a physical device. The simulator is for the [offline demo](DEMO.md).
+Use a signed build on a physical device for real grants. The simulator supports the [offline demo](DEMO.md).
+
+**With a TestFlight invitation**, install TestFlight on your iPhone, accept the invitation, and install BaoBuddy. Check the version and build number in TestFlight. Open **Try Demo** to [practice without a server](DEMO.md). If your operator supplied an Agency profile, [connect your site](AGENCY.md#connect-your-site). Otherwise, continue with step 2.
+
+**To build from source**, use Xcode on a Mac.
 
 1. Download or clone the BaoBuddy repository.
 2. Open `BaoBuddy.xcodeproj` with the Xcode version named in [the project configuration](../.github/ios-release.json).

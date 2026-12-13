@@ -1,15 +1,19 @@
-# Pre-Generated Operational Prompts
+# Example tasks
 
-Copy-paste these prompts into Claude Code, Codex, Cursor, or Antigravity when the `baobuddy` MCP server is connected (also available natively via MCP `prompts/list`).
+## Read-only investigation on this Mac
 
-## 1. Read-Only Incident Triage
-> Check BaoBuddy grant status with `baobuddy_status`. If no read-only grant is active, request a 1-hour read-only grant via `baobuddy_request_grant` with a clear audit reason describing what we are investigating. Wait for my Touch ID approval, run the read-only diagnostics, summarize findings without printing raw secret values, and call `baobuddy_revoke_grant` as soon as you're done.
+> Ask BaoBuddy for the smallest read-only grant that covers the staging health check. Use `baobuddy_request_access` with a reason. When I approve, run the trusted check with the returned `exec_prefix`, report only its result, and call `baobuddy_end_access` with that grant ID even if the check fails.
 
-## 2. Audited Elevated Deployment (Change Ticket Required)
-> Show me the exact plan/diff first before requesting credentials. Once I confirm the plan, call `baobuddy_request_grant` for the minimal elevated deploy policy for 1 hour with reason `CHG-XXXX: <summary>`, wait for my Touch ID / Face ID approval, apply the change, verify health, and immediately call `baobuddy_revoke_grant`.
+## Deployment with a change ticket
 
-## 3. Remote Host / Bastion Task
-> Check `baobuddy_status` for the remote target. If no active grant covers the target host, request a remote grant via `baobuddy_request_grant` (`target: "remote"`) for 1 hour with a clear `why`. Wait for approval, execute the remote operation, verify the result, and revoke the remote grant immediately via `baobuddy_revoke_grant`.
+> Show me the exact plan first. After I confirm the plan, request the deploy policy for one hour with `baobuddy_request_access`. Include the change ticket and purpose. Only after approval on my Mac or paired iPhone, use the returned command prefix for the trusted deployment tool. Verify health and end that grant with `baobuddy_end_access`.
 
-## 4. OpenTofu / Terraform Plan & Apply
-> Run `tofu plan` first using read-only access (requesting a 1-hour read-only grant via BaoBuddy if needed). Pause and show me the plan summary. Only after I approve the plan, request an elevated write grant with a clear audit reason, run `tofu apply`, verify the outputs, and immediately revoke the grant with `baobuddy_revoke_grant`.
+## Shared grant workflow
+
+Use this path for an explicitly shared Mac grant, shared iPhone handoff, credential extensions or a remote receiver. The shared wait tool can find a matching grant issued earlier. It cannot establish that this request was approved.
+
+> Check `baobuddy_status` for the named remote host. Request only the needed scope with `baobuddy_request_grant` and a clear reason. Open the returned link if needed. Wait for my approval and check `baobuddy_wait_for_grant`. Run the remote task, verify the result and revoke the grant you requested with `baobuddy_revoke_grant`. Leave any pre-existing grant alone.
+
+## Infrastructure plan and apply
+
+> Use `baobuddy_request_access` for local read access and the returned prefix for a trusted plan command. End that grant and show me the sanitized plan. Only after I approve the plan, request a separate grant for the write, run the approved apply through its prefix, verify the result and end the write grant.
