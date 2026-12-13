@@ -251,6 +251,9 @@ final class LiveOpenBaoE2ETests: XCTestCase {
         } catch OpenBaoError.httpError(let code, _) {
             XCTAssertEqual(code, 403)
         }
+        // Agency Ops may already have ended this grant. A retry by the
+        // approving device should also confirm that the accessor is gone.
+        try await orchestrator.revokeRemoteGrant(accessor: accessor)
     }
 
     /// Scoped grants against a real server: `scopes apply` writes per-item policies and the token

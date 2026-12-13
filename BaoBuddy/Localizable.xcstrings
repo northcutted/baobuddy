@@ -27450,6 +27450,106 @@
         }
       }
     },
+    "OpenBao confirmed the saved grants are inactive." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أكد OpenBao أن أذونات الوصول المحفوظة غير نشطة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenBao hat bestätigt, dass die gespeicherten Freigaben inaktiv sind."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenBao ha confirmado que los permisos guardados están inactivos."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenBao confirmó que los permisos guardados están inactivos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenBao a confirmé que les autorisations enregistrées sont inactives."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenBao ha confermato che le autorizzazioni salvate non sono attive."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存されたアクセス許可が無効であることを OpenBao で確認しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 권한이 비활성 상태임을 OpenBao에서 확인했습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenBao heeft bevestigd dat de opgeslagen machtigingen niet actief zijn."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenBao potwierdził, że zapisane uprawnienia są nieaktywne."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O OpenBao confirmou que as permissões salvas estão inativas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O OpenBao confirmou que as permissões guardadas estão inativas."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenBao har bekräftat att de sparade behörigheterna är inaktiva."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenBao, kaydedilen izinlerin etkin olmadığını doğruladı."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenBao 已确认保存的授权均未生效或已失效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenBao 已確認儲存的授權均已失效。"
+          }
+        }
+      }
+    },
     "OpenBao endpoint (e.g. aws/sts/deploy)" : {
       "comment" : "Text field. Do not translate the example value.",
       "localizations" : {
@@ -36811,6 +36911,106 @@
         }
       }
     },
+    "Revoke all grants saved on this device for %@ through OpenBao?" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد إلغاء جميع أذونات الوصول المحفوظة على هذا الجهاز لـ %@ عبر OpenBao؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle auf diesem Gerät für %@ gespeicherten Freigaben über OpenBao widerrufen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Revocar a través de OpenBao todos los permisos guardados en este dispositivo para %@?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Revocar a través de OpenBao todos los permisos guardados en este dispositivo para %@?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Révoquer via OpenBao toutes les autorisations enregistrées sur cet appareil pour %@ ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revocare tramite OpenBao tutte le autorizzazioni salvate su questo dispositivo per %@?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスに保存された %@ のすべてのアクセス許可を OpenBao で取り消しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenBao를 통해 이 기기에 저장된 %@의 모든 권한을 취소할까요?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle op dit apparaat opgeslagen machtigingen voor %@ intrekken via OpenBao?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cofnąć przez OpenBao wszystkie uprawnienia zapisane na tym urządzeniu dla %@?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revogar pelo OpenBao todas as permissões salvas neste dispositivo para %@?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revogar através do OpenBao todas as permissões guardadas neste dispositivo para %@?"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vill du återkalla alla behörigheter som sparats på den här enheten för %@ via OpenBao?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu aygıtta %@ için kaydedilen tüm izinler OpenBao üzerinden iptal edilsin mi?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要通过 OpenBao 撤销此设备上为 %@ 保存的所有授权吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要透過 OpenBao 撤銷此裝置上為 %@ 儲存的所有授權嗎？"
+          }
+        }
+      }
+    },
     "Revoke with server" : {
       "localizations" : {
         "ar" : {
@@ -44780,6 +44980,106 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "代理程式已取得預備環境的讀取權限並繼續執行。其他授權沒有變更。"
+          }
+        }
+      }
+    },
+    "This device hasn’t confirmed revocation with OpenBao." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يؤكد هذا الجهاز الإلغاء مع OpenBao بعد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät hat den Widerruf bei OpenBao noch nicht bestätigt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo aún no ha confirmado la revocación con OpenBao."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo aún no confirmó la revocación con OpenBao."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet appareil n’a pas encore confirmé la révocation auprès d’OpenBao."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo dispositivo non ha ancora confermato la revoca con OpenBao."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスでは、OpenBao での取り消しをまだ確認できていません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기에서는 아직 OpenBao에서 권한이 취소되었는지 확인하지 못했습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit apparaat heeft de intrekking nog niet bij OpenBao bevestigd."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To urządzenie nie potwierdziło jeszcze cofnięcia dostępu w OpenBao."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo ainda não confirmou a revogação com o OpenBao."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo ainda não confirmou a revogação com o OpenBao."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här enheten har ännu inte bekräftat återkallelsen med OpenBao."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu aygıt, iptali henüz OpenBao ile doğrulamadı."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备尚未向 OpenBao 确认撤销结果。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此裝置尚未向 OpenBao 確認撤銷結果。"
           }
         }
       }
