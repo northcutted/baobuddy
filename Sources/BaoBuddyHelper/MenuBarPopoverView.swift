@@ -788,6 +788,13 @@ final class MenuBarState {
 
         do {
             let recorded = try deps.recordedRemoteAccessors(snapshotProfile)
+            let recovering = !isRemoteActive && hasRecordedRemoteAccessor
+            if recorded != recordedRemoteAccessors {
+                // Don't let an expired record or a new delivery turn a
+                // recovery action into a revoke of the current host grant.
+                await refreshAll(force: true)
+                return
+            }
             var revokedCount = 0
             var serverRevokeError: Error?
             var accessorCleanupError: Error?
@@ -823,10 +830,12 @@ final class MenuBarState {
             let revokedOnServer = !recorded.isEmpty
             var hostMessage: String?
             var hostCleanupError: Error?
-            do {
-                hostMessage = try await deps.remoteRevokeHost(snapshotProfile)
-            } catch {
-                hostCleanupError = error
+            if !recovering {
+                do {
+                    hostMessage = try await deps.remoteRevokeHost(snapshotProfile)
+                } catch {
+                    hostCleanupError = error
+                }
             }
 
             if !revokedOnServer, let hostCleanupError {
@@ -845,6 +854,9 @@ final class MenuBarState {
 
             if revokedOnServer {
                 var cleanupIssues: [String] = []
+                if recovering && (remoteUnavailable != nil || remoteRows.contains(where: \.isUnknown)) {
+                    cleanupIssues.append("\(snapshotProfile.targetDisplayName) didn't confirm deleting its local copies.")
+                }
                 if let hostCleanupError {
                     cleanupIssues.append("\(snapshotProfile.targetDisplayName) didn't confirm deleting its local copies: \(hostCleanupError.localizedDescription)")
                 }
@@ -856,7 +868,7 @@ final class MenuBarState {
                     bannerMessage = "Revoked through OpenBao.\(suffix)"
                 } else {
                     bannerMessage = "Revoked through OpenBao."
-                    errorMessage = cleanupIssues.joined(separator: " ") + " Retry Revoke to finish cleanup."
+                    errorMessage = cleanupIssues.joined(separator: " ") + " Refresh to check the host before further cleanup."
                 }
             } else {
                 let msg = hostMessage ?? "Revoked on \(snapshotProfile.targetDisplayName)."

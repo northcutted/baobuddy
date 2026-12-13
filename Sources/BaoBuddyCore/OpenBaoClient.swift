@@ -527,7 +527,10 @@ public struct OpenBaoClient: Sendable {
     /// Revokes a token by accessor, so a grant delivered to a remote host can be revoked from this
     /// device without trusting that host to do it.
     public func revokeAccessor(authToken: String, accessor: String) async throws {
-        _ = try await post(path: "v1/auth/token/revoke-accessor", token: authToken, body: ["accessor": accessor])
+        guard !accessor.isEmpty else { throw OpenBaoError.unexpectedResponse("missing grant accessor") }
+        var request = makeRequest(path: "v1/auth/token/revoke-accessor", method: "POST", token: authToken, jsonContent: true)
+        request.httpBody = try JSONEncoder().encode(["accessor": accessor])
+        _ = try await execute(request, confirmingRevocation: true)
     }
 
     /// Lists keys under a path (`LIST`), returning an empty list when nothing exists.
@@ -606,7 +609,7 @@ public struct OpenBaoClient: Sendable {
         return try await execute(req)
     }
 
-    private func execute(_ request: URLRequest, classifyingLookup: Bool = false) async throws -> [String: Any] {
+    private func execute(_ request: URLRequest, classifyingLookup: Bool = false, confirmingRevocation: Bool = false) async throws -> [String: Any] {
         // Every request here carries a credential (sign-in JWT, granter token, grant, or admin
         // token), so plain http is refused unless the server is on this machine.
         if let url = request.url {
@@ -636,6 +639,17 @@ public struct OpenBaoClient: Sendable {
             }
             let errors = messages?.joined(separator: "; ")
             throw OpenBaoError.httpError(response.statusCode, Self.safeDetail(errors ?? (parsed == nil ? "unexpected non-JSON response" : "")))
+        }
+        if confirmingRevocation {
+            // A successful revoke returns 204 above. An issuer that has already
+            // removed the grant can instead answer 200 with this exact warning.
+            // Never discard the recovery record on a generic 2xx or a proxy page.
+            guard response.statusCode == 200, let parsed,
+                  parsed["warnings"] as? [String] == ["No token found with this accessor"],
+                  parsed["errors"] == nil, parsed["auth"] is NSNull || parsed["auth"] == nil,
+                  parsed["data"] is NSNull || parsed["data"] == nil else {
+                throw OpenBaoError.unexpectedResponse("unconfirmed grant revocation")
+            }
         }
         return parsed ?? [:]
     }

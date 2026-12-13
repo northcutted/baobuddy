@@ -101,6 +101,42 @@ final class AppModel {
     var targetStatus: TargetStatusSummary?
     var isLoadingStatus: Bool = false
 
+    /// A receiver can remove its copy without revoking the token at the issuer.
+    /// Capture the exact set offered for recovery, never a later replacement.
+    struct RemoteRecovery: Equatable {
+        let profile: BaoProfile
+        let records: [GrantAccessorStore.Entry]
+
+        @MainActor
+        func revoke(in store: GrantAccessorStore, using revokeAccessor: (String) async throws -> Void) async throws {
+            for record in records {
+                try Task.checkCancellation()
+                try await revokeAccessor(record.accessor)
+                try store.remove(for: profile, accessor: record.accessor)
+            }
+        }
+    }
+
+    private var savedRemoteGrants: RemoteRecovery?
+
+    var remoteRecovery: RemoteRecovery? {
+        guard !isDemoMode, !persistenceDisabled, targetStatus?.hasActiveGrant != true,
+              let savedRemoteGrants, savedRemoteGrants.profile == profile,
+              savedRemoteGrants.records.contains(where: { $0.expiresAt > Date() }) else { return nil }
+        return savedRemoteGrants
+    }
+
+    func refreshRemoteRecords() {
+        savedRemoteGrants = nil
+        guard !isDemoMode, !persistenceDisabled, let profile, !profile.isDemoProfile, profile.hasRemoteTarget else { return }
+        do {
+            let records = try accessorStore.entries(for: profile)
+            if !records.isEmpty { savedRemoteGrants = RemoteRecovery(profile: profile, records: records) }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     /// Ephemeral in-memory token for Direct Token mode (never persisted to disk).
     var directGrant: DirectTokenGrant?
     var directToken: String? { directGrant?.token }
@@ -162,7 +198,7 @@ final class AppModel {
     }
 
     private var beforeDemo: SavedSession?
-    private var isRevoking = false
+    private(set) var isRevoking = false
     private static let demoIsolationMessage = String(localized: "Exit practice or Demo Mode before opening a link or changing servers.", comment: "Real operations are unavailable in the local demo.")
     private var demoOpenBaoTransport: DemoOpenBaoTransport?
     private var demoGranterTransport: DemoGranterTransport?
@@ -709,7 +745,7 @@ final class AppModel {
     }
 
     func approvePendingGrant() async {
-        guard !isApproving, let approval = pending else { return }
+        guard !isApproving, !isRevoking, let approval = pending else { return }
         let request = approval.request
         errorMessage = nil
         isApproving = true
@@ -736,6 +772,7 @@ final class AppModel {
                 }
                 let store = accessorStore
                 let suppressPersistence = persistenceDisabled || profile.isDemoProfile
+                defer { refreshRemoteRecords() }
                 let orchestrator = GrantOrchestrator(
                     profile: profile,
                     signer: activeSigner,
@@ -846,6 +883,7 @@ final class AppModel {
     }
 
     func refreshVMStatus() async {
+        refreshRemoteRecords()
         guard let profile, profile.hasRemoteTarget else {
             targetStatus = nil
             return
@@ -878,14 +916,26 @@ final class AppModel {
     /// Revokes the remote grant through OpenBao by accessor (with a biometric sign-in), so a
     /// compromised or unreachable host can't keep it by claiming it was revoked. The host is
     /// then asked to delete its copies; that part depends on the host.
-    func revokeVMGrant() async {
-        guard let profile, profile.hasRemoteTarget, !isRevoking else { return }
+    func revokeVMGrant(recovering recovery: RemoteRecovery? = nil) async {
+        guard let profile, profile.hasRemoteTarget, !isRevoking, !isApproving else { return }
+        if let recovery {
+            refreshRemoteRecords()
+            guard recovery == remoteRecovery else { return }
+        } else {
+            guard targetStatus?.hasActiveGrant == true else { return }
+        }
         isRevoking = true
-        defer { isRevoking = false }
+        defer {
+            refreshRemoteRecords()
+            isRevoking = false
+        }
         errorMessage = nil
+        bannerMessage = nil
         var revokedOnServer = false
         let recorded: [GrantAccessorStore.Entry]
-        if persistenceDisabled || profile.isDemoProfile {
+        if let recovery {
+            recorded = recovery.records
+        } else if persistenceDisabled || profile.isDemoProfile {
             recorded = []
         } else {
             do {
@@ -905,9 +955,9 @@ final class AppModel {
                     via: profile.isDemoProfile ? "demo" : "app",
                     organizationPolicy: organizationPolicy
                 )
-                for entry in recorded {
-                    try await orchestrator.revokeRemoteGrant(accessor: entry.accessor)
-                    try accessorStore.remove(for: profile, accessor: entry.accessor)
+                let plan = RemoteRecovery(profile: profile, records: recorded)
+                try await plan.revoke(in: accessorStore) { accessor in
+                    try await orchestrator.revokeRemoteGrant(accessor: accessor)
                 }
                 revokedOnServer = true
             } catch {
@@ -915,6 +965,20 @@ final class AppModel {
                 BaoHaptics.notify(.error)
                 return
             }
+        }
+        if recovery != nil {
+            // SSH revoke targets whatever is installed *now*. Never send it
+            // when recovering a previous grant after the receiver went idle.
+            recordActivity(GrantActivityEntry(
+                action: .revoked, serverName: profile.displayName, namespace: profile.openbao.namespace,
+                targetName: profile.targetDisplayName, via: "app"
+            ), for: profile)
+            if self.profile == profile {
+                bannerMessage = String(localized: "OpenBao confirmed the saved grants are inactive.")
+            }
+            BaoHaptics.notify(.success)
+            await endLiveActivities(deliveryID: deliveryID(profile, remote: true))
+            return
         }
         guard let granter = makeGranterClient(for: profile) else {
             if revokedOnServer {

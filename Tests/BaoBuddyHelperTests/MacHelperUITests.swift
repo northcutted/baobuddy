@@ -233,6 +233,34 @@ final class MacHelperUITests: XCTestCase {
 
     // MARK: - 2. Remote accessor availability & partial revoke result
 
+    func testRecoveryAfterOpsRemovalDoesNotRevokeAReplacementOnTheHost() async {
+        let target = makeTarget(name: "Agency", host: "agency.example")
+        let profile = makeProfile(id: "ops", name: "Agency", address: "https://issuer.example", targets: [target])
+        var saved = [GrantAccessorStore.Entry(accessor: "old", expiresAt: Date().addingTimeInterval(3600))]
+        var revoked: [String] = []
+        var deps = baseDeps(collection: ProfileCollection(activeProfileID: profile.id, profiles: [profile]))
+        deps.recordedRemoteAccessors = { _ in saved }
+        deps.revokeRemoteAccessor = { _, accessor, _ in revoked.append(accessor) }
+        deps.removeRecordedRemoteAccessor = { _, id in saved.removeAll { $0.accessor == id } }
+        deps.remoteRevokeHost = { _ in XCTFail("A later delivery may now occupy this host"); return "" }
+        let state = MenuBarState(dependencies: deps)
+        await state.refreshAll()
+        XCTAssertFalse(state.isRemoteActive)
+        XCTAssertTrue(state.canRevokeRemote)
+        await state.revokeRemoteGrant()
+        XCTAssertEqual(revoked, ["old"])
+        XCTAssertTrue(saved.isEmpty)
+        XCTAssertFalse(state.canRevokeRemote)
+        XCTAssertNil(state.errorMessage)
+
+        // A new grant arrived between displaying the button and handling it.
+        saved = [.init(accessor: "new", expiresAt: Date().addingTimeInterval(3600))]
+        await state.revokeRemoteGrant()
+        XCTAssertEqual(revoked, ["old"])
+        XCTAssertEqual(saved.map(\.accessor), ["new"])
+        XCTAssertTrue(state.canRevokeRemote, "Refresh instead of acting on an unseen grant")
+    }
+
     func testRemoteRevokeAvailableWhenHostUnavailableAndReportsPartialCleanup() async {
         let target = makeTarget(name: "Bastion", host: "bastion.example")
         let profile = makeProfile(id: "srv-a", name: "Server A", address: "https://a.example:8200", targets: [target])

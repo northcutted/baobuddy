@@ -88,6 +88,16 @@ A server without a remote host always gives you a Direct Token. A server with a 
 
 The **Activity** button at the top left of the **Grants** tab lists grants approved or revoked on this iPhone.
 
+### Finish revocation after a remote grant disappears
+
+**No Active Grant** describes what the remote host reports. The issuer may still have a valid token. When the approving device has an unexpired revocation record, you can finish the job even if the host is offline.
+
+1. Open **Grants**, select the server you approved on and pull down to refresh.
+2. If OpenBao revocation is unconfirmed, choose **Revoke with server**. Check the host name. This revokes all remaining grants recorded on this device for that server and host.
+3. Authenticate and wait for OpenBao to confirm. If you cancel or the issuer is unavailable, retry on this device. Keep the server profile until you finish.
+
+The phone uses the saved records to contact OpenBao directly. It does not send a new revoke command to the remote host during recovery. A later grant from another device stays in place.
+
 ### Build a scoped grant
 
 If your server uses [scoped grants](SCOPES.md), the **Grants** tab offers more than one switch per policy:

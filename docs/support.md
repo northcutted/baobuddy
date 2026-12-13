@@ -12,7 +12,9 @@ If BaoBuddy reports a profile mismatch, check the profile name, read and write p
 
 ## Agency cannot confirm revocation
 
-In **Grants → Recent activity**, find the request ID. **OpenBao confirmed** means the issuer accepted the revocation. If you see **OpenBao revocation unconfirmed**, record the original expiration time. Have the issuer operator check the grant. Treat the token as potentially usable until revocation is confirmed or the token expires. A failed read through Agency alone cannot prove that the issuer revoked the token.
+In **Grants → Recent activity**, find the request ID. **OpenBao confirmed** means the issuer accepted the revocation. If you see **OpenBao revocation unconfirmed** or a local removal, record the original expiration time. A failed read through Agency alone cannot prove that the issuer revoked the token.
+
+On the approving iPhone, [finish revocation through OpenBao](IPHONE.md#finish-revocation-after-a-remote-grant-disappears) with **Revoke with server**. On the approving Mac, select the original server and remote host, then choose **Revoke** beside **Recorded Grant**. If neither device has a matching record, ask the issuer operator to check the grant. Treat the token as potentially usable until revocation is confirmed or the token expires.
 
 ## A Mac agent is still waiting
 

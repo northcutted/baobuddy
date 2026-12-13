@@ -59,6 +59,66 @@ final class BaoBuddyTests: XCTestCase {
         return agency
     }
 
+    @MainActor
+    func testRecoverySurvivesReceiverRemovalButNeverFollowsANewGrant() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = GrantAccessorStore(url: dir.appendingPathComponent("records.json"))
+        let profiles = MultiProfileStore(url: dir.appendingPathComponent("profiles.json"),
+                                         legacyStore: FileProfileStore(url: dir.appendingPathComponent("legacy.json")))
+        let agency = agencyProfile()
+        let expiry = Date().addingTimeInterval(3600)
+        try profiles.save(ProfileCollection(activeProfileID: agency.id, profiles: [agency]))
+        try store.record(for: agency, accessor: "expired", expiresAt: .distantPast)
+        try store.record(for: agency, accessor: "original", expiresAt: expiry)
+        let model = AppModel(launchArguments: ["BaoBuddy"], profileStore: profiles, accessorStore: store)
+        model.targetStatus = .parse("Secrets: no grant\nSSH: no certificate\nPush: no token")
+        model.refreshRemoteRecords()
+        let plan = try XCTUnwrap(model.remoteRecovery)
+        XCTAssertEqual(plan.records.map(\.accessor), ["original"])
+        model.targetStatus = .unavailable("offline")
+        XCTAssertEqual(model.remoteRecovery, plan)
+        model.targetStatus = .parse("Secrets: active (59m left; lab-read)")
+        XCTAssertNil(model.remoteRecovery)
+        model.targetStatus = nil
+        var other = agency
+        other.openbao.address = "https://other.example"
+        model.profiles = [other]
+        XCTAssertNil(model.remoteRecovery)
+        await model.revokeVMGrant(recovering: plan)
+        XCTAssertNil(model.errorMessage)
+        model.profiles = [agency]
+        try store.record(for: agency, accessor: "replacement", expiresAt: expiry)
+        await model.revokeVMGrant(recovering: plan)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(try store.entries(for: agency).map(\.accessor), ["original", "replacement"])
+        XCTAssertNotEqual(model.remoteRecovery, plan)
+    }
+
+    @MainActor
+    func testRemoteRecoveryOnlyClearsConfirmedRecords() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = GrantAccessorStore(url: dir.appendingPathComponent("records.json"))
+        let agency = agencyProfile()
+        for id in ["first", "second"] {
+            try store.record(for: agency, accessor: id, expiresAt: Date().addingTimeInterval(3600))
+        }
+        let plan = AppModel.RemoteRecovery(profile: agency, records: try store.entries(for: agency))
+        var attempts: [String] = []
+        do {
+            try await plan.revoke(in: store) { id in
+                attempts.append(id)
+                if id == "second" { throw CancellationError() }
+                try store.record(for: agency, accessor: "later", expiresAt: Date().addingTimeInterval(3600))
+            }
+            XCTFail("Cancellation cannot confirm revocation")
+        } catch is CancellationError {}
+        XCTAssertEqual(attempts, ["first", "second"])
+        XCTAssertEqual(try store.entries(for: agency).map(\.accessor), ["second", "later"])
+    }
+
     func testAgencyPracticeOnlyAcceptsItsCurrentRequest() {
         var sample = AgencyPractice()
         XCTAssertEqual(sample.policies, ["lab-read"])

@@ -38,3 +38,5 @@ If you run the site, use `agency-pair` from the Agency client kit to generate th
 For a first test, check that one permitted read works and an unrelated read fails. Report only the outcome. Never paste a token or a secret value into chat.
 
 Choose **Revoke** in Ops as soon as the work ends. Check **Recent activity** for **OpenBao confirmed**, then repeat the permitted read. It should now fail. If the issuer cannot confirm revocation, [investigate the remaining token lifetime](support.md#agency-cannot-confirm-revocation).
+
+If you sent the grant directly from BaoBuddy, you can also revoke it from Ops. A workspace can lose access before OpenBao confirms revocation. On the approving iPhone, open **Grants**, select the original server and pull down to refresh. If the receiver is inactive and the phone still has a revocation record, choose **Revoke with server**. This checks the saved grants with OpenBao and revokes any that remain active. It leaves newer grants from other devices alone.

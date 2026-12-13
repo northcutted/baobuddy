@@ -20,6 +20,7 @@ struct DashboardView: View {
     @State private var reviewError: String?
     @State private var revealedArtifacts: Set<String> = []
     @State private var showRevokeConfirm: Bool = false
+    @State private var recoveryToConfirm: AppModel.RemoteRecovery?
     @State private var revealDirectToken: Bool = false
     @State private var copiedDirectToken: Bool = false
     @State private var showSetupWizard: Bool = false
@@ -104,10 +105,10 @@ struct DashboardView: View {
                 HelpSheetView(model: model)
                     .presentationSizing(.form)
             }
-            .task(id: model.profile?.id) {
+            .task(id: model.profile) {
                 healthResult = nil
                 syncComposerDefaults(for: model.profile)
-                if let profile = model.profile, profile.hasRemoteTarget, model.targetStatus == nil {
+                if let profile = model.profile, profile.hasRemoteTarget {
                     await model.refreshVMStatus()
                 }
             }
@@ -592,6 +593,7 @@ struct DashboardView: View {
                 } label: {
                     Label("Revoke Grant", systemImage: "xmark.shield")
                 }
+                .disabled(model.isRevoking || model.isApproving)
                 .confirmationDialog(
                     "Revoke active grant on \(profile.targetDisplayName)?",
                     isPresented: $showRevokeConfirm,
@@ -599,6 +601,31 @@ struct DashboardView: View {
                 ) {
                     Button("Revoke Grant", role: .destructive) {
                         Task { await model.revokeVMGrant() }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
+            } else if let recovery = model.remoteRecovery {
+                Label("This device hasn’t confirmed revocation with OpenBao.", systemImage: "exclamationmark.shield")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(role: .destructive) {
+                    recoveryToConfirm = recovery
+                } label: {
+                    Label("Revoke with server", systemImage: "xmark.shield")
+                }
+                .disabled(model.isLoadingStatus || model.isRevoking || model.isApproving)
+                .confirmationDialog(
+                    "Revoke all grants saved on this device for \(profile.targetDisplayName) through OpenBao?",
+                    isPresented: Binding(
+                        get: { recoveryToConfirm != nil },
+                        set: { if !$0 { recoveryToConfirm = nil } }
+                    ),
+                    titleVisibility: .visible,
+                    presenting: recoveryToConfirm
+                ) { plan in
+                    Button("Revoke with server", role: .destructive) {
+                        Task { await model.revokeVMGrant(recovering: plan) }
                     }
                     Button("Cancel", role: .cancel) {}
                 }

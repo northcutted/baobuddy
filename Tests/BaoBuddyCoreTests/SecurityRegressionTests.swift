@@ -166,6 +166,24 @@ final class SecurityRegressionTests: XCTestCase {
         XCTAssertEqual(revokedAccessor, "acc-123")
     }
 
+    func testAccessorRevokeRequiresIssuerEvidence() async throws {
+        let absent = #"{"warnings":["No token found with this accessor"],"data":null,"auth":null}"#
+        for (status, body, confirmed) in [
+            (204, "", true), (200, absent, true), (202, absent, false), (403, absent, false),
+            (200, "<html>Login</html>", false), (200, "{}", false),
+            (200, #"{"warnings":["No token found with this accessor"],"errors":["denied"]}"#, false),
+            (503, "", false)
+        ] {
+            let issuer = client(MockHTTPTransport { _ in (status, Data(body.utf8)) })
+            do {
+                try await issuer.revokeAccessor(authToken: "sign-in", accessor: "test-grant")
+                XCTAssertTrue(confirmed, "Unexpected confirmation for HTTP \(status)")
+            } catch {
+                XCTAssertFalse(confirmed, "Expected confirmation for HTTP \(status)")
+            }
+        }
+    }
+
     func testRemoteGrantOutcomeCarriesAccessor() async throws {
         let transport = MockHTTPTransport { req in
             switch req.url?.path {
