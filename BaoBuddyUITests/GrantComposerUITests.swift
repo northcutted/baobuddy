@@ -13,6 +13,33 @@ final class GrantComposerUITests: XCTestCase {
 
     // MARK: - Tests
 
+    func testRemoteGrantHasExplicitCancelAndRevokeActions() {
+        let app = launchDemo()
+        review(in: app)
+        let approve = app.buttons["approveGrant"]
+        approve.tap()
+        XCTAssertTrue(approve.waitForNonExistence(timeout: 15))
+        let revoke = app.buttons["Revoke Grant"]
+        XCTAssertTrue(revoke.waitForExistence(timeout: 15))
+        XCTAssertTrue(reveal(revoke, in: app))
+        revoke.tap()
+        let alert = app.alerts["Revoke Grant"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts["Revoke active grant on Demo Build Runner?"].exists)
+        XCTAssertTrue(alert.buttons["Cancel"].isHittable)
+        XCTAssertTrue(alert.buttons["Revoke"].isHittable)
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(revoke.isHittable, "Cancel must keep the grant available.")
+
+        revoke.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Revoke"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(revoke.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["No Active Grant"].waitForExistence(timeout: 5))
+    }
+
     /// Read & write puts both the entry's policy and its write policy on the request.
     func testReadAndWriteListsBothPoliciesInTheApprovalSheet() throws {
         let app = launchDemo()
