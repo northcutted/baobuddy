@@ -6,6 +6,7 @@ All notable changes to **BaoBuddy** are documented in this file.
 
 ### Agency and agent approvals
 
+- On iPhone and iPad, the Grants tab shows **Cancel** and **Revoke** together before ending a remote grant or revoking saved grants through OpenBao.
 - [Finish revocation through OpenBao](docs/IPHONE.md#finish-revocation-after-a-remote-grant-disappears) on the approving iPhone even after the receiver stops reporting an active grant. On iPhone and Mac, recovery uses the saved records and leaves a replacement on the host alone.
 - Review a [workspace request](docs/AGENCY.md) on iPhone or Mac. Check the workspace, request ID, policies, and receiver before approving. BaoBuddy checks the link against the saved site profile.
 - [Practice a workspace review](docs/DEMO.md#review-a-sample-agency-request) without a server. The iPhone ignores real approval links during the demo.

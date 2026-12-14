@@ -93,8 +93,8 @@ The **Activity** button at the top left of the **Grants** tab lists grants appro
 **No Active Grant** describes what the remote host reports. The issuer may still have a valid token. When the approving device has an unexpired revocation record, you can finish the job even if the host is offline.
 
 1. Open **Grants**, select the server you approved on and pull down to refresh.
-2. If OpenBao revocation is unconfirmed, choose **Revoke with server**. Check the host name. This revokes all remaining grants recorded on this device for that server and host.
-3. Authenticate and wait for OpenBao to confirm. If you cancel or the issuer is unavailable, retry on this device. Keep the server profile until you finish.
+2. Choose **Revoke with server** and check the host name. The alert covers all remaining grants recorded on this device for that server and host. Choose **Cancel** to keep the records and leave access unchanged.
+3. To proceed, choose **Revoke**, authenticate and wait for OpenBao to confirm. If the issuer is unavailable, keep the server profile and retry on this device.
 
 The phone uses the saved records to contact OpenBao directly. It does not send a new revoke command to the remote host during recovery. A later grant from another device stays in place.
 
