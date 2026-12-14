@@ -90,6 +90,8 @@ The **Activity** button at the top left of the **Grants** tab lists grants appro
 
 ### Finish revocation after a remote grant disappears
 
+For Agency, [connect revocation sync once](AGENCY.md#sync-revocations-on-iphone). After revoking in Ops, return to **Grants** or pull down to refresh. If **Revoked by Agency** appears, the phone verified the matching confirmation. You can also see it in **Activity**.
+
 **No Active Grant** describes what the remote host reports. The issuer may still have a valid token. When the approving device has an unexpired revocation record, you can finish the job even if the host is offline.
 
 1. Open **Grants**, select the server you approved on and pull down to refresh.

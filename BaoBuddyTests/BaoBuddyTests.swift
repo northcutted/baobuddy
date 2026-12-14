@@ -600,3 +600,126 @@ final class BaoBuddyTests: XCTestCase {
         XCTAssertEqual(model.profiles.count, 2)
     }
 }
+
+/// Cross-language vector from the gateway's Ed25519 signer using an all-zero test seed.
+private struct ReceiptReceiver: T3GranterTransport {
+    static let publicPoint = "3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29"
+    static let id = "9a097a5221857848a19e1329999b9221c754c1a838639df81177f3c48226f3b2"
+    static let signature = "a11ef518c4ea3014df54876d65d06f931266c16bbcf7c6ffdf464b42fd1fbb7758ee07a728a6d1b9785cfe1761b291977270436053b27a9c068cacd12056510a"
+    static let proof = #"{"id":"\#(id)","signature":"\#(signature)"}"#
+    static let response = #"{"version":1,"key":"\#(publicPoint)","receipts":[\#(proof)]}"#
+    static let url = "baobuddy://agency-sync?profile=Agency&key=" + publicPoint
+    var payload = response
+    var state = "Secrets: no grant\nSSH: no certificate\nPush: no token"
+
+    func runningTasks() async -> RunningTasksResult { .init(tasks: [], brokerUnavailable: false) }
+    func fetchPublicKey() async throws -> String { throw CancellationError() }
+    func install(_ payload: GrantInstallPayload) async throws -> String { throw CancellationError() }
+    func status() async throws -> String { state }
+    func revoke() async throws -> String { XCTFail("Refresh cannot revoke anything"); throw CancellationError() }
+    func agencyReceipts(trustedKey: String) async throws -> AgencyReceipts? {
+        AgencyReceipts(response: payload, trustedKey: trustedKey)
+    }
+}
+
+extension BaoBuddyTests {
+    func testAgencyProofValidation() throws {
+        let response = ReceiptReceiver.response
+        let key = ReceiptReceiver.publicPoint
+        XCTAssertNotNil(AgencyReceipts(response: response, trustedKey: key))
+        XCTAssertNil(AgencyReceipts(response: response, trustedKey: String(repeating: "ab", count: 32)))
+        for invalid in [
+            "Secrets: no grant", "{}", response + " trailing",
+            response.replacingOccurrences(of: ReceiptReceiver.signature, with: String(repeating: "00", count: 64)),
+            response.replacingOccurrences(of: ReceiptReceiver.id, with: String(repeating: "aa", count: 32)),
+            response.replacingOccurrences(of: ReceiptReceiver.proof, with: ReceiptReceiver.proof + "," + ReceiptReceiver.proof),
+            response.replacingOccurrences(of: "\"version\":1", with: "\"version\":2")
+        ] {
+            XCTAssertNil(AgencyReceipts(response: invalid, trustedKey: key))
+        }
+    }
+
+    @MainActor
+    func testAgencySyncIsOptInAndRecordsTheMatchingRevocationOnlyOnce() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = GrantAccessorStore(url: dir.appendingPathComponent("records.json"))
+        let profiles = MultiProfileStore(url: dir.appendingPathComponent("profiles.json"),
+                                         legacyStore: FileProfileStore(url: dir.appendingPathComponent("legacy.json")))
+        let log = GrantActivityStore(fileURL: dir.appendingPathComponent("activity.json"))
+        let agency = agencyProfile()
+        try profiles.save(ProfileCollection(activeProfileID: agency.id, profiles: [agency]))
+        let model = AppModel(launchArguments: ["BaoBuddy"], profileStore: profiles, accessorStore: store, activityStore: log)
+        let expiry = Date().addingTimeInterval(3600)
+        try store.record(for: agency, accessor: "fixture-read-accessor", expiresAt: expiry)
+        let receiver = ReceiptReceiver()
+        await model.refreshVMStatus(using: receiver)
+        XCTAssertNotNil(model.remoteRecovery)
+        for bad in [ReceiptReceiver.url + "&key=x", ReceiptReceiver.url.replacingOccurrences(of: "Agency", with: "Agency-other"),
+                    ReceiptReceiver.url.replacingOccurrences(of: "baobuddy://", with: "https://")] {
+            model.handleIncomingURL(try XCTUnwrap(URL(string: bad)))
+            XCTAssertNil(model.pendingConnection)
+        }
+        let link = try XCTUnwrap(URL(string: ReceiptReceiver.url))
+        model.handleIncomingURL(link)
+        let plan = try XCTUnwrap(model.pendingConnection)
+        XCTAssertEqual(plan.code, "3b6a27bc 8b59da29")
+        XCTAssertNil(try store.agencyKey(for: agency))
+        await model.connectAgency(plan, using: ReceiptReceiver(payload: "{}"))
+        XCTAssertNil(try store.agencyKey(for: agency))
+        XCTAssertNotNil(model.remoteRecovery)
+        model.handleIncomingURL(link)
+        await model.connectAgency(plan, using: ReceiptReceiver(payload: ReceiptReceiver.response.replacingOccurrences(of: ReceiptReceiver.proof, with: "")))
+        XCTAssertEqual(try store.agencyKey(for: agency), ReceiptReceiver.publicPoint)
+        XCTAssertNotNil(model.remoteRecovery)
+        await model.refreshVMStatus(using: ReceiptReceiver(payload: "unavailable"))
+        XCTAssertNotNil(model.remoteRecovery)
+        await model.refreshVMStatus(using: ReceiptReceiver(state: "Secrets: unknown (offline)"))
+        XCTAssertNotNil(model.remoteRecovery)
+        XCTAssertTrue(log.load().isEmpty)
+        await model.refreshVMStatus(using: receiver)
+        await model.refreshVMStatus(using: receiver)
+        XCTAssertNil(model.remoteRecovery)
+        XCTAssertEqual(model.revokedByAgency, agency)
+        XCTAssertTrue(try store.entries(for: agency).isEmpty)
+        XCTAssertEqual(log.load().map(\.action), [.revoked])
+        XCTAssertEqual(log.load().map(\.via), ["agency"])
+        let activity = try String(contentsOf: dir.appendingPathComponent("activity.json"), encoding: .utf8)
+        XCTAssertFalse(activity.contains("fixture-read-accessor"))
+        XCTAssertFalse(activity.contains(ReceiptReceiver.id))
+        try store.record(for: agency, accessor: "later", expiresAt: expiry)
+        await model.refreshVMStatus(using: receiver)
+        XCTAssertNil(model.revokedByAgency)
+        XCTAssertEqual(model.remoteRecovery?.records.map(\.accessor), ["later"])
+        model.disconnectAgency(plan)
+        XCTAssertNil(try store.agencyKey(for: agency))
+        XCTAssertEqual(model.remoteRecovery?.records.map(\.accessor), ["later"])
+    }
+
+    func testAgencyReceiptNeverClearsAnotherTargetOrLaterGrant() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = GrantAccessorStore(url: dir.appendingPathComponent("records.json"))
+        let agency = agencyProfile()
+        var other = agency
+        other.remoteTargets[0].hostKey = "ssh-ed25519 changed"
+        var issuer = agency
+        issuer.openbao.address = "https://other.example"
+        let expiry = Date().addingTimeInterval(3600)
+        let proofs = try XCTUnwrap(AgencyReceipts(response: ReceiptReceiver.response, trustedKey: ReceiptReceiver.publicPoint))
+        for target in [agency, other, issuer] {
+            try store.record(for: target, accessor: "fixture-read-accessor", expiresAt: expiry)
+        }
+        XCTAssertTrue(try store.setAgencySync(for: agency, using: proofs))
+        try store.record(for: agency, accessor: "later", expiresAt: expiry)
+        XCTAssertEqual(try store.reconcile(proofs, for: agency), 1)
+        XCTAssertEqual(try store.entries(for: agency).map(\.accessor), ["later"])
+        for target in [other, issuer] {
+            XCTAssertEqual(try store.reconcile(proofs, for: target), 0)
+            XCTAssertEqual(try store.entries(for: target).count, 1)
+        }
+        try store.remove(profileID: agency.id)
+        XCTAssertNil(try store.agencyKey(for: agency))
+    }
+}

@@ -98,6 +98,16 @@ final class AppModel {
     /// False when the SSH key is a legacy software key from an older install.
     var sshKeyIsHardwareBacked: Bool = false
 
+    struct AgencyConnection: Equatable {
+        let profile: BaoProfile
+        let key: String
+        var code: String { "\(key.prefix(8)) \(key.suffix(8))" }
+    }
+
+    var pendingConnection: AgencyConnection?
+    private(set) var agencyConnection: AgencyConnection?
+    private(set) var revokedByAgency: BaoProfile?
+    private var refreshID = UUID()
     var targetStatus: TargetStatusSummary?
     var isLoadingStatus: Bool = false
 
@@ -128,8 +138,12 @@ final class AppModel {
 
     func refreshRemoteRecords() {
         savedRemoteGrants = nil
+        agencyConnection = nil
         guard !isDemoMode, !persistenceDisabled, let profile, !profile.isDemoProfile, profile.hasRemoteTarget else { return }
         do {
+            if AgencyGrant.isProfileName(profile.name), let key = try accessorStore.agencyKey(for: profile) {
+                agencyConnection = AgencyConnection(profile: profile, key: key)
+            }
             let records = try accessorStore.entries(for: profile)
             if !records.isEmpty { savedRemoteGrants = RemoteRecovery(profile: profile, records: records) }
         } catch {
@@ -676,11 +690,25 @@ final class AppModel {
             selectedTab = 0
             return
         }
-        guard !isApproving, pending == nil else {
+        guard !isApproving, pending == nil, pendingConnection == nil else {
             errorMessage = String(localized: "Finish the approval in progress before opening another grant link.", comment: "Error.")
             return
         }
         errorMessage = nil
+
+        if url.host == "agency-sync" {
+            selectedTab = 0
+            guard let profile, canConnectAgency(profile),
+                  let key = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.last?.value,
+                  AgencyReceipts.isKey(key),
+                  url.absoluteString == "baobuddy://agency-sync?profile=\(profile.name)&key=\(key)" else {
+                errorMessage = Self.syncError
+                return
+            }
+            // A link can only request a comparison. It cannot switch profiles or install a pin.
+            pendingConnection = AgencyConnection(profile: profile, key: key)
+            return
+        }
 
         if ProfileTransferCodec.isImportURL(url) {
             guard !areProfilesLocked else {
@@ -882,21 +910,87 @@ final class AppModel {
         }
     }
 
-    func refreshVMStatus() async {
+    private static let syncError = String(localized: "Select the matching server and reconnect from Agency Ops → Grants.", comment: "Agency receipt verification failed.")
+
+    private func canConnectAgency(_ target: BaoProfile) -> Bool {
+        !isDemoMode && !persistenceDisabled && !taskInbox.demo && !areProfilesLocked && !isRevoking && !isApproving
+            && pending == nil && pendingImportedProfile == nil && profile == target && !target.isDemoProfile && !managedProfileIDs.contains(target.id)
+            && AgencyGrant.isProfileName(target.name) && target.hasRemoteTarget && !target.t3Granter.hostKeyFingerprint.isEmpty
+            && profiles.filter { $0.name == target.name }.count == 1
+    }
+
+    func connectAgency(_ connection: AgencyConnection, using transport: (any T3GranterTransport)? = nil) async {
+        pendingConnection = nil
+        let target = connection.profile
+        guard canConnectAgency(target), let client = transport ?? makeGranterClient(for: target) else {
+            errorMessage = Self.syncError
+            return
+        }
+        do {
+            // Cross-check the key reviewed in Ops against the independently pinned SSH host.
+            guard let proofs = try await client.agencyReceipts(trustedKey: connection.key),
+                  proofs.key == connection.key, !Task.isCancelled, canConnectAgency(target),
+                  try accessorStore.setAgencySync(for: target, using: proofs) else {
+                errorMessage = Self.syncError
+                return
+            }
+            refreshRemoteRecords()
+            await refreshVMStatus(using: client)
+        } catch {
+            errorMessage = Self.syncError
+        }
+    }
+
+    func disconnectAgency(_ connection: AgencyConnection) {
+        guard profile == connection.profile, !persistenceDisabled, !isDemoMode, agencyConnection == connection else { return }
+        do {
+            _ = try accessorStore.setAgencySync(for: connection.profile, using: nil)
+            refreshRemoteRecords()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func reconcileAgency(_ connection: AgencyConnection, client: any T3GranterTransport, refresh: UUID) async {
+        let target = connection.profile
+        do {
+            guard let proofs = try await client.agencyReceipts(trustedKey: connection.key),
+                  !Task.isCancelled, refreshID == refresh, profile == target, agencyConnection == connection,
+                  !isRevoking, !isApproving, !persistenceDisabled, !isDemoMode else { return }
+            let count = try accessorStore.reconcile(proofs, for: target)
+            guard count > 0 else { return }
+            for _ in 0..<count {
+                recordActivity(GrantActivityEntry(
+                    action: .revoked, serverName: target.displayName, namespace: target.openbao.namespace,
+                    targetName: target.targetDisplayName, via: "agency"
+                ), for: target)
+            }
+            refreshRemoteRecords()
+            if targetStatus?.hasActiveGrant == false, savedRemoteGrants == nil { revokedByAgency = target }
+        } catch {
+            // No receipt is never proof. Keep manual recovery available even on older receivers.
+            refreshRemoteRecords()
+        }
+    }
+
+    func refreshVMStatus(using transport: (any T3GranterTransport)? = nil) async {
+        let refresh = UUID()
+        refreshID = refresh
+        isLoadingStatus = false
         refreshRemoteRecords()
         guard let profile, profile.hasRemoteTarget else {
             targetStatus = nil
             return
         }
-        guard let granter = makeGranterClient(for: profile) else {
+        guard let granter = transport ?? makeGranterClient(for: profile) else {
             targetStatus = .unavailable(String(localized: "Create an SSH key in Settings and authorize it on \(profile.targetDisplayName).", comment: "Remote host status. %@ is the remote host's name."))
             return
         }
         isLoadingStatus = true
-        defer { isLoadingStatus = false }
+        defer { if refreshID == refresh { isLoadingStatus = false } }
         do {
             let raw = try await granter.status()
-            guard self.profile == profile, !Task.isCancelled else { return }
+            guard refreshID == refresh, self.profile == profile, !Task.isCancelled else { return }
             var parsed = TargetStatusSummary.parse(raw)
             // The simulated host answers in the real (English) wire format; Demo Mode knows the
             // grant's expiry, so it shows the time left in the user's language.
@@ -904,11 +998,16 @@ final class AppModel {
                 parsed = parsed.localizingTimeLeft(until: expiry)
             }
             targetStatus = parsed
-            if !parsed.hasActiveGrant {
+            if parsed.hasActiveGrant || savedRemoteGrants != nil { revokedByAgency = nil }
+            if let connection = agencyConnection, connection.profile == profile, savedRemoteGrants != nil,
+               !parsed.hasUnknownStatus, !parsed.entries.isEmpty, !isRevoking, !isApproving {
+                await reconcileAgency(connection, client: granter, refresh: refresh)
+            }
+            if refreshID == refresh, self.profile == profile, !parsed.hasActiveGrant, !parsed.hasUnknownStatus, !parsed.entries.isEmpty {
                 await endLiveActivities(deliveryID: deliveryID(profile, remote: true))
             }
         } catch {
-            guard self.profile == profile, !Task.isCancelled else { return }
+            guard refreshID == refresh, self.profile == profile, !Task.isCancelled else { return }
             targetStatus = .unavailable(error.localizedDescription)
         }
     }

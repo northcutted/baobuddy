@@ -25,6 +25,17 @@ Ask your operator for the Agency profile file or QR code and a trusted copy of t
 
 If you run the site, use `agency-pair` from the Agency client kit to generate the profile. The [profile and link reference](REFERENCE.md#agency-workspace-requests) describes the policy mapping. A local profile check alone cannot confirm enrollment. See [what each system enforces](THREAT_MODEL.md#agency-workspace-access).
 
+## Sync revocations on iPhone
+
+Connect once per saved server and remote host. The gateway must support signed revocation receipts and the SSH receiver must support the Agency v5 command. You can keep your existing profile and enrolled keys.
+
+1. In BaoBuddy, select the Agency server under **Grants**.
+2. On the same iPhone, open your usual signed-in Agency Ops site. Under **Grants → Sync revocations with BaoBuddy**, note the code and choose **Connect BaoBuddy**.
+3. Check the profile name and compare the code in the alert with the code on that Ops page. If either differs, choose **Cancel**. If they match, choose **Connect**. Connecting authorizes no grants.
+4. Return to BaoBuddy after revoking in Ops, or pull down on **Grants**. A verified confirmation shows **Revoked by Agency** and adds an entry to **Activity**. No second revoke is needed for that grant.
+
+**Disconnect Agency sync** removes the verification key for this profile and host. It leaves saved records and live access unchanged. To rotate the key, disconnect first and reconnect from Ops after verifying the new code.
+
 ## Review a live request
 
 1. Open **Agency Ops → Grants** on the approving device. Find the pending request. For a first test, choose **Request access**, a test workspace, **Read only**, and **1 hour**. Enter a reason without secrets and choose **Create request**.
@@ -41,4 +52,4 @@ Choose **Revoke** in Ops as soon as the work ends. Check **Recent activity** for
 
 If you sent the grant directly from BaoBuddy, you can also revoke it from Ops. A workspace can lose access before OpenBao confirms revocation. On the approving iPhone, open **Grants**, select the original server and pull down to refresh.
 
-**Revoke with server** can appear even after Ops confirms revocation because the phone still has a saved record. Check the host in the alert. Choose **Cancel** to leave the records alone or **Revoke** to [check all saved grants for that server and host](IPHONE.md#finish-revocation-after-a-remote-grant-disappears) and end any that are still active. Grants from other devices stay in place.
+If you see **Verification pending** or **Revoke with server**, the phone still has at least one unconfirmed record for this host. This can happen if sync is off, the gateway restarted, the receipt left recent history, or a different grant remains. Reconnect to the network and refresh. For manual recovery, check the host in the alert. Choose **Cancel** to leave the records alone or **Revoke** to [check all saved grants for that server and host](IPHONE.md#finish-revocation-after-a-remote-grant-disappears) and end any that are still active. Grants from other devices stay in place.

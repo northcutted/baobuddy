@@ -31,8 +31,14 @@ struct ActivitySheetView: View {
                                                 : (entry.elevated ? BaoTheme.elevated : BaoTheme.active)
                                         )
                                         .accessibilityHidden(true)
-                                    Text(entry.action.displayTitle)
-                                        .font(.subheadline.weight(.semibold))
+                                    Group {
+                                        if entry.action == .revoked, entry.via == "agency" {
+                                            Text("Revoked by Agency")
+                                        } else {
+                                            Text(entry.action.displayTitle)
+                                        }
+                                    }
+                                    .font(.subheadline.weight(.semibold))
                                     // Orange alone marks an elevated grant; with Differentiate
                                     // Without Color it is also named.
                                     if entry.elevated && differentiateWithoutColor {

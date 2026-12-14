@@ -81,6 +81,12 @@ public final class NIOSSHGranterClient: T3GranterTransport, Sendable {
         try await runExec(command: "status", stdin: nil).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// No grant, token, accessor, or user-provided argument is sent to the receiver.
+    public func agencyReceipts(trustedKey: String) async throws -> AgencyReceipts? {
+        let response = try await runExec(command: "agency-receipts-v1", stdin: nil)
+        return AgencyReceipts(response: response, trustedKey: trustedKey)
+    }
+
     public func revoke() async throws -> String {
         try await runExec(command: "revoke", stdin: nil).trimmingCharacters(in: .whitespacesAndNewlines)
     }
