@@ -42,6 +42,15 @@ struct ContentView: View {
                     do { try await Task.sleep(for: .seconds(model.selectedTab == 2 ? 5 : 15)) } catch { return }
                 }
             }
+            .alert("Sync Agency revocations?", isPresented: Binding(
+                get: { model.pendingConnection != nil },
+                set: { if !$0 { model.pendingConnection = nil } }
+            ), presenting: model.pendingConnection) { plan in
+                Button("Cancel", role: .cancel) {}
+                Button("Connect") { Task { await model.connectAgency(plan) } }
+            } message: { plan in
+                Text("For \(plan.profile.name), connect only if Agency Ops shows \(plan.code). BaoBuddy will verify revocations on refresh.")
+            }
             .sheet(
                 isPresented: Binding(
                     get: { model.pendingRequest != nil },

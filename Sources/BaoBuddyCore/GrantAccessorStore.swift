@@ -41,6 +41,8 @@ public struct GrantAccessorStore: Sendable {
         var version: Int = 2
         /// Scoped buckets keyed by `scopeKey(for:)`.
         var targets: [String: [Entry]] = [:]
+        // Opt-in pins never arrive through imported profiles or receiver status.
+        var receiptKeys: [String: String]?
         /// Legacy flat entries keyed only by `profileID` (preserved for explicit recovery, never inferred as a target).
         var legacy: [String: Entry] = [:]
     }
@@ -63,6 +65,40 @@ public struct GrantAccessorStore: Sendable {
     }
 
     // MARK: - Target-Scoped API (preferred)
+
+    public func agencyKey(for profile: BaoProfile) throws -> String? {
+        try withFileLock { try loadStoreStrict().receiptKeys?[Self.scopeKey(for: profile)] }
+    }
+
+    /// Pair only after explicit approval and a matching response over pinned SSH.
+    /// A link cannot replace an existing pin. Disconnect first to rotate keys.
+    public func setAgencySync(for profile: BaoProfile, using proofs: AgencyReceipts?) throws -> Bool {
+        try withFileLock {
+            var store = try loadStoreStrict()
+            let scope = Self.scopeKey(for: profile)
+            var keys = store.receiptKeys ?? [:]
+            if let proofs, let prior = keys[scope], proofs.key != prior { return false }
+            keys[scope] = proofs?.key
+            store.receiptKeys = keys.isEmpty ? nil : keys
+            try saveStore(store)
+            return true
+        }
+    }
+
+    /// The pin and exact accessor set are checked under the same lock as removal.
+    /// A repeated receipt is a no-op, even across multiple concurrent refreshes.
+    public func reconcile(_ proofs: AgencyReceipts, for profile: BaoProfile, now: Date = Date()) throws -> Int {
+        try withFileLock {
+            var store = try loadStoreStrict()
+            let scope = Self.scopeKey(for: profile)
+            guard store.receiptKeys?[scope] == proofs.key, let entries = store.targets[scope] else { return 0 }
+            let remaining = entries.filter { $0.expiresAt <= now || !proofs.confirms($0.accessor) }
+            guard entries.count != remaining.count else { return 0 }
+            store.targets[scope] = remaining.isEmpty ? nil : remaining
+            try saveStore(store)
+            return entries.count - remaining.count
+        }
+    }
 
     /// Returns all non-expired recorded accessors strictly bound to `profile`'s current issuer
     /// and focused remote target. Throws if the backing file exists but is unreadable/corrupt.
@@ -150,6 +186,7 @@ public struct GrantAccessorStore: Sendable {
             var store = try loadStoreStrict()
             store.legacy[profileID] = nil
             let prefix = "\(profileID)|"
+            store.receiptKeys = store.receiptKeys?.filter { !$0.key.hasPrefix(prefix) }
             for key in store.targets.keys where key.hasPrefix(prefix) {
                 store.targets[key] = nil
             }
@@ -158,7 +195,7 @@ public struct GrantAccessorStore: Sendable {
     }
 
     private func pruned(_ store: StoredV2, now: Date) -> StoredV2 {
-        var out = StoredV2()
+        var out = StoredV2(receiptKeys: store.receiptKeys)
         for (key, list) in store.targets {
             let live = list.filter { $0.expiresAt > now }
             if !live.isEmpty { out.targets[key] = live }

@@ -142,6 +142,8 @@ Agency grants apply to the entire workspace identity. An agent name, reason, or 
 
 A link can come from anyone. BaoBuddy checks the saved profile, remote destination, and policy mapping. Only Agency can check whether the request is still pending. Compare its ID with the record in Ops before approving. The issuer enforces the permissions behind the policy names. The gateway enforces which workspace can use the delivered token.
 
+The optional [iPhone sync](AGENCY.md#sync-revocations-on-iphone) trusts a separate Agency gateway signing key for the selected profile, issuer and SSH destination. Check its code on the authenticated Ops page independently of any link. BaoBuddy also checks the public key over pinned SSH before saving it. An existing pin cannot be replaced by a link. The gateway signs a domain-separated digest of the issuer's accessor after OpenBao confirms revocation. BaoBuddy checks the signature and removes only matching records under the store lock. SSH status alone cannot clear them. A compromised receiver can withhold a receipt. A compromised gateway signing key could falsely attest to a known grant's revocation. Disconnect and investigate through the issuer if that key is suspect.
+
 Ending gateway access can succeed even if issuer revocation fails. Until the issuer confirms revocation or the token expires, a copy of that token could still work. Neither action can recall data already read. See [Review an Agency workspace request](AGENCY.md).
 
 ### AI agents and the MCP server

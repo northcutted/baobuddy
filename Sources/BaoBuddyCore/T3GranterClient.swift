@@ -102,10 +102,13 @@ public protocol T3GranterTransport: Sendable {
     func fetchPublicKey() async throws -> String
     func install(_ payload: GrantInstallPayload) async throws -> String
     func status() async throws -> String
+    func agencyReceipts(trustedKey: String) async throws -> AgencyReceipts?
     func revoke() async throws -> String
 }
 
 extension T3GranterTransport {
+    public func agencyReceipts(trustedKey: String) async throws -> AgencyReceipts? { nil }
+
     public func install(token: String, sshCert: String, pushToken: String) async throws -> String {
         try await install(GrantInstallPayload(token: token, sshCert: sshCert, pushToken: pushToken))
     }

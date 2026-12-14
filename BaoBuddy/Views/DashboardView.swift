@@ -6,6 +6,7 @@ import UIKit
 
 struct DashboardView: View {
     @Bindable var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
@@ -25,6 +26,7 @@ struct DashboardView: View {
         let recovery: AppModel.RemoteRecovery?
     }
     @State private var revocation: Revocation?
+    @State private var disconnect: AppModel.AgencyConnection?
     @State private var revealDirectToken: Bool = false
     @State private var copiedDirectToken: Bool = false
     @State private var showSetupWizard: Bool = false
@@ -108,6 +110,11 @@ struct DashboardView: View {
             .sheet(isPresented: $showHelpSheet) {
                 HelpSheetView(model: model)
                     .presentationSizing(.form)
+            }
+            .onChange(of: scenePhase == .active && model.selectedTab == 0) { _, visible in
+                guard visible, model.agencyConnection != nil,
+                      !model.isApproving, !model.isRevoking, !model.isLoadingStatus, model.pendingConnection == nil else { return }
+                Task { await model.refreshVMStatus() }
             }
             .task(id: model.profile) {
                 healthResult = nil
@@ -399,6 +406,15 @@ struct DashboardView: View {
         } message: {
             Text(reviewError ?? "")
         }
+        .alert("Disconnect revocation sync?", isPresented: Binding(
+            get: { disconnect != nil },
+            set: { if !$0 { disconnect = nil } }
+        ), presenting: disconnect) { plan in
+            Button("Cancel", role: .cancel) {}
+            Button("Disconnect", role: .destructive) { model.disconnectAgency(plan) }
+        } message: { _ in
+            Text("Saved grants and access stay unchanged. You can reconnect from Agency Ops.")
+        }
         // A confirmationDialog can hide Cancel behind a tap outside its popover.
         .alert("Revoke Grant", isPresented: Binding(
             get: { revocation != nil },
@@ -532,7 +548,8 @@ struct DashboardView: View {
     private func remoteStatusRows(profile: BaoProfile) -> some View {
         let headerState = model.targetStatus?.headerState ?? .inactive
         let active = model.targetStatus?.hasActiveGrant ?? false
-        let showWarningHeader = headerState == .unknown
+        let showWarningHeader = headerState == .unknown || model.targetStatus?.unavailableReason != nil
+            || model.targetStatus?.entries.isEmpty == true
         let showActiveHeader = headerState == .active
         Group {
             HStack {
@@ -618,6 +635,10 @@ struct DashboardView: View {
                 }
                 .disabled(model.isRevoking || model.isApproving)
             } else if let recovery = model.remoteRecovery {
+                if model.agencyConnection?.profile == profile, !model.isLoadingStatus {
+                    Text("Verification pending")
+                        .font(.footnote.weight(.semibold))
+                }
                 Label("This device hasn’t confirmed revocation with OpenBao.", systemImage: "exclamationmark.shield")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -626,6 +647,20 @@ struct DashboardView: View {
                     revocation = Revocation(profile: recovery.profile, recovery: recovery)
                 } label: {
                     Label("Revoke with server", systemImage: "xmark.shield")
+                }
+                .disabled(model.isLoadingStatus || model.isRevoking || model.isApproving)
+            } else if !showWarningHeader, model.revokedByAgency == profile {
+                Label("Revoked by Agency", systemImage: "checkmark.shield")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if let connection = model.agencyConnection, connection.profile == profile {
+                Button {
+                    disconnect = connection
+                } label: {
+                    Label("Disconnect Agency sync", systemImage: "link")
+                        .symbolRenderingMode(.hierarchical)
+                        .font(.footnote)
                 }
                 .disabled(model.isLoadingStatus || model.isRevoking || model.isApproving)
             }
